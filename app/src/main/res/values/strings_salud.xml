@@ -1,0 +1,16 @@
+<resources>
+    <string name="salud_tasa">Tasa de éxito: %1$s</string>
+    <string name="salud_anuncios">Anuncios evaluados: %1$s</string>
+    <string name="salud_trampas">Trampas descartadas: %1$s</string>
+    <string name="salud_chollos">Chollos detectados: %1$s</string>
+    <string name="salud_ultimo_exito">Último escaneo correcto: %1$s</string>
+    <string name="salud_ultimo_error">Último error: %1$s</string>
+    <string name="alertas_pausa">Pausar radar 1 h</string>
+    <string name="alertas_reanudar">Reanudar ahora</string>
+    <string name="alertas_sin_pausa">Sin pausa temporal</string>
+    <string name="busqueda_probando">Buscando…</string>
+    <string name="busqueda_probar">Probar búsqueda ahora</string>
+    <string name="aviso_favorito_agregar">Añadir a favoritos: %1$s</string>
+    <string name="aviso_favorito_quitar">Quitar de favoritos: %1$s</string>
+    <string name="aviso_eliminar">Eliminar aviso: %1$s</string>
+</resources>

@@ -2,9 +2,12 @@ package com.radarchollos
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Typeface
@@ -12,7 +15,30 @@ import com.radarchollos.ui.AvisoCardFormatter
 import com.radarchollos.ui.DetalleAviso
 import com.radarchollos.ui.DetalleAvisoDialog
 import com.radarchollos.ui.ImagenLoader
+import com.radarchollos.ui.PlantillasBusquedaView
+import com.radarchollos.ui.PlantillaBusqueda
+import com.radarchollos.ui.ComparadorAvisosDialog
+import com.radarchollos.ui.OfertaComparable
+import com.radarchollos.ui.ValoresComparacion
+import com.radarchollos.ui.formatearPrecioGrafico
+import com.radarchollos.ui.resumirAvisos
 import com.radarchollos.ui.RadarVisual
+import com.radarchollos.ui.TarjetaMercadoView
+import com.radarchollos.ui.TarjetaSaludView
+import com.radarchollos.ui.TarjetaSaludFormatter
+import com.radarchollos.ui.GestorRadaresView
+import com.radarchollos.domain.MultiBusqueda
+import com.radarchollos.domain.RadarConfig
+import com.radarchollos.ui.DialogoFiltrosAvanzados
+import com.radarchollos.ui.BarraFiltrosAvisos
+import com.radarchollos.ui.AvisoParaFiltrar
+import com.radarchollos.ui.FiltroTipoAviso
+import com.radarchollos.ui.OrdenAviso
+import com.radarchollos.ui.filtrarAvisos
+import com.radarchollos.domain.MotorChollos
+import com.radarchollos.domain.Veredicto.Descartado
+import com.radarchollos.network.WallapopClient
+import org.json.JSONObject
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
@@ -23,7 +49,12 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -36,6 +67,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Date
@@ -44,25 +76,43 @@ class MainActivity : Activity() {
 
     private lateinit var almacen: Almacen
     private lateinit var producto: EditText
+    private lateinit var nombreRadar: EditText
+    private lateinit var gestor: GestorRadaresView
+    private lateinit var guardarRadar: Button
+    private var seleccionado: String? = MultiBusqueda.ID_PRINCIPAL
+    private var estadoGestor: Pair<List<RadarConfig>, String?>? = null
     private lateinit var ciudad: Spinner
     private lateinit var radio: EditText
     private lateinit var min: EditText
     private lateinit var max: EditText
     private lateinit var boton: Button
+    private lateinit var botonProbar: Button
+    private lateinit var filtrosAvanzados: Button
+    private lateinit var mercado: TarjetaMercadoView
+    private lateinit var barraAvisos: BarraFiltrosAvisos
+    private var ultimoMercado: ResumenMercado? = null
+    private var ultimaSeleccion: BarraFiltrosAvisos.Estado? = null
+    private var ultimosFavoritos: Set<String>? = null
     private lateinit var estado: TextView
     private lateinit var lista: LinearLayout
     private lateinit var resumenAvisos: TextView
+    private lateinit var botonComparar: Button
+    private lateinit var botonVistaAvisos: Button
+    private var vistaCompacta = false
+    private var avisosVisibles: List<JSONObject> = emptyList()
+    private var exclusionesPlantilla: List<String> = emptyList()
     private lateinit var indicador: TextView
     private lateinit var tabs: List<Button>
     private lateinit var pantallas: List<ScrollView>
     private lateinit var opcionesAjustes: LinearLayout
+    private lateinit var saludRadar: TarjetaSaludView
+    private lateinit var pausaRadar: Button
+    private lateinit var estadoPausa: TextView
+    private lateinit var permisosAvisos: LinearLayout
     private var pestanaActual = 0
     private lateinit var radar: RadarVisual
     private var avisosMostrados: String? = null
     private var estadoActivo: Boolean? = null
-    private val importeAviso = Regex("""[0-9][0-9.,]*\s*€""")
-    private val descuentoAviso = Regex("""[−-]([0-9]+)\s*%""")
-
     private val fondo get() = getColor(R.color.snipr_fondo)
     private val panel get() = getColor(R.color.snipr_superficie)
     private val elevado get() = getColor(R.color.snipr_superficie_alta)
@@ -72,8 +122,6 @@ class MainActivity : Activity() {
     private val acento get() = getColor(R.color.snipr_acento)
     private val sobreAcento get() = getColor(R.color.snipr_sobre_acento)
     private val acentoLegible get() = if (resources.getBoolean(R.bool.snipr_barras_claras)) 0xff326000.toInt() else acento
-    private val separadorDetalleAviso =
-        Regex(""" · (?=Ha bajado de |Por debajo de tu máximo |[0-9][0-9.,]*\s*€ frente a )""")
     private val ui = Handler(Looper.getMainLooper())
     private val refresco = object : Runnable {
         override fun run() { pintar(); ui.postDelayed(this, 3000) }
@@ -84,7 +132,14 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         almacen = Almacen(this)
-        val b = almacen.busqueda
+        val radares = almacen.radares()
+        seleccionado = if (savedInstanceState?.getBoolean("nuevoRadar") == true) null else
+            (savedInstanceState?.getString("radarSeleccionado") ?: MultiBusqueda.ID_PRINCIPAL)
+                .takeIf { id -> radares.any { it.id == id } } ?: radares.firstOrNull()?.id
+        val radarInicial = radares.firstOrNull { it.id == seleccionado }
+        val b = radarInicial?.busqueda ?: almacen.busqueda
+        vistaCompacta = savedInstanceState?.getBoolean("vistaCompacta") ?: false
+        exclusionesPlantilla = savedInstanceState?.getStringArrayList("exclusionesPlantilla").orEmpty()
 
         val root = FrameLayout(this).apply { setBackgroundColor(fondo) }
         val estructura = columna()
@@ -122,7 +177,11 @@ class MainActivity : Activity() {
                 icono?.setBounds(0, 0, dp(20), dp(20))
                 setCompoundDrawables(null, icono, null, null)
                 compoundDrawablePadding = dp(3)
-                setOnClickListener { mostrarPestana(indice) }
+                contentDescription = nombre
+                setOnClickListener { vista ->
+                    if (pestanaActual != indice) vista.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    mostrarPestana(indice)
+                }
                 navegacion.addView(this, LinearLayout.LayoutParams(0, -2, 1f).apply {
                     marginStart = dp(3)
                     marginEnd = dp(3)
@@ -186,6 +245,12 @@ class MainActivity : Activity() {
 
         val filtros = tarjeta()
         filtros.agregar(titulo("Configura tu búsqueda"))
+        filtros.agregar(PlantillasBusquedaView(this).apply { alElegir = ::aplicarPlantilla }, 8)
+        nombreRadar = Ui.campo(this, "Nombre del radar").apply {
+            id = View.generateViewId()
+            setText(savedInstanceState?.getString("nombreRadar") ?: radarInicial?.nombre.orEmpty())
+        }
+        filtros.agregar(campoConEtiqueta("Nombre del radar", nombreRadar), 14)
         producto = campo(R.id.campo_producto, b.producto, "Ej. Nintendo Switch", InputType.TYPE_CLASS_TEXT)
         filtros.agregar(campoConEtiqueta("Qué buscas", producto), 14)
 
@@ -236,15 +301,51 @@ class MainActivity : Activity() {
         ), 12)
         filtros.agregar(texto("Se omiten los anuncios por debajo del mínimo.", 12, secundario), 8)
         boton = Ui.botonPrimario(this, "Iniciar radar") { alternar() }
-        filtros.agregar(boton, 16)
+        guardarRadar = accionSecundaria("Guardar búsqueda") { guardarBusqueda() }
+        filtros.agregar(guardarRadar, 16)
+        filtros.agregar(boton, 8)
+        filtrosAvanzados = accionSecundaria("Filtros avanzados") {
+            DialogoFiltrosAvanzados.mostrar(this, almacen) { pintar() }
+        }
+        filtros.agregar(filtrosAvanzados, 8)
+        botonProbar = accionSecundaria("Probar búsqueda ahora") { probarBusqueda() }
+        filtros.agregar(botonProbar, 8)
         col.agregar(filtros, 14)
+        mercado = TarjetaMercadoView(this)
+        col.agregar(mercado, 14)
+        gestor = GestorRadaresView(this).apply {
+            alSeleccionar = { seleccionarRadar(it, desplazar = true) }
+            alCrear = { seleccionarRadar(null, desplazar = true) }
+            alAlternar = { radar, activo ->
+                almacen.alternarRadar(radar.id, activo)
+                pintar()
+            }
+            alEliminar = { radar -> confirmarEliminarRadar(radar) }
+        }
+        col.agregar(gestor, 16)
 
         avisos.agregar(titulo("Avisos"))
+        barraAvisos = BarraFiltrosAvisos(this).apply {
+            actualizar(BarraFiltrosAvisos.Estado(
+                FiltroTipoAviso.entries[savedInstanceState?.getInt("filtroAvisos") ?: 0],
+                OrdenAviso.entries[savedInstanceState?.getInt("ordenAvisos") ?: 0],
+                savedInstanceState?.getString("consultaAvisos").orEmpty(),
+            ))
+            alCambiar = { pintarAvisos() }
+        }
+        avisos.agregar(barraAvisos, 10)
         resumenAvisos = texto("", 14, secundario).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             visibility = View.GONE
         }
         avisos.agregar(resumenAvisos, 4)
+        botonVistaAvisos = accionSecundaria("") {
+            vistaCompacta = !vistaCompacta
+            avisosMostrados = null
+            pintarAvisos()
+        }
+        botonComparar = accionSecundaria("Comparar") { elegirComparacion() }
+        avisos.agregar(parejaDeCampos(botonVistaAvisos, botonComparar), 8)
         lista = columna()
         avisos.agregar(lista, 14)
 
@@ -255,6 +356,7 @@ class MainActivity : Activity() {
         mostrarPestana(savedInstanceState?.getInt("pestana") ?: 0)
         col.requestFocus()
         pintar()
+        if (savedInstanceState == null) abrirAvisoDeNotificacion(intent)
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -264,6 +366,14 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("pestana", pestanaActual)
+        outState.putString("radarSeleccionado", seleccionado)
+        outState.putBoolean("nuevoRadar", seleccionado == null)
+        outState.putString("nombreRadar", nombreRadar.text.toString())
+        outState.putBoolean("vistaCompacta", vistaCompacta)
+        outState.putStringArrayList("exclusionesPlantilla", ArrayList(exclusionesPlantilla))
+        outState.putInt("filtroAvisos", barraAvisos.estado.tipo.ordinal)
+        outState.putInt("ordenAvisos", barraAvisos.estado.orden.ordinal)
+        outState.putString("consultaAvisos", barraAvisos.estado.consulta)
     }
 
     private fun mostrarPestana(indice: Int) {
@@ -295,8 +405,10 @@ class MainActivity : Activity() {
     private fun accionSecundaria(nombre: String, alPulsar: () -> Unit) =
         Ui.botonSecundario(this, nombre, alPulsar)
 
+    private fun canalAvisos() = RadarService.canalPara(almacen.notifSonido, almacen.notifVibracion)
+
     private fun avisosSilenciados(notificaciones: NotificationManager) =
-        notificaciones.getNotificationChannel(RadarService.CANAL_CHOLLOS)?.importance == NotificationManager.IMPORTANCE_NONE
+        notificaciones.getNotificationChannel(canalAvisos())?.importance == NotificationManager.IMPORTANCE_NONE
 
     private fun gestionarNotificaciones() {
         val notificaciones = getSystemService(NotificationManager::class.java)
@@ -305,7 +417,7 @@ class MainActivity : Activity() {
             if (canalBloqueado) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS
         ).apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-            if (canalBloqueado) putExtra(Settings.EXTRA_CHANNEL_ID, RadarService.CANAL_CHOLLOS)
+            if (canalBloqueado) putExtra(Settings.EXTRA_CHANNEL_ID, canalAvisos())
         })
     }
 
@@ -396,24 +508,202 @@ class MainActivity : Activity() {
 
     private fun pintarAjustes() {
         val sinOptimizacion = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
-        val notificaciones = getSystemService(NotificationManager::class.java)
-        val habilitadas = notificaciones.areNotificationsEnabled()
-        val silenciadas = avisosSilenciados(notificaciones)
-        val descripcionNotificaciones = when {
-            !habilitadas -> "Desactivadas · Toca para gestionar el permiso."
-            silenciadas -> "Canal de chollos desactivado · Toca para gestionarlo."
-            else -> "Activadas · Toca para gestionar los avisos."
-        }
         opcionesAjustes.removeAllViews()
-        opcionesAjustes.agregar(Ui.filaAjuste(
-            this, "Notificaciones", descripcionNotificaciones, habilitadas && !silenciadas
-        ) { gestionarNotificaciones() })
+        permisosAvisos = columna()
+        saludRadar = TarjetaSaludView(this)
+        opcionesAjustes.agregar(saludRadar)
+        opcionesAjustes.agregar(tarjeta().apply {
+            agregar(titulo("Preferencias de alertas"))
+            agregar(preferencia("Sonido", almacen.notifSonido) { almacen.notifSonido = it }, 8)
+            agregar(preferencia("Vibración", almacen.notifVibracion) { almacen.notifVibracion = it })
+            agregar(preferencia("Solo chollos confirmados", almacen.soloChollosConfirmados) {
+                almacen.soloChollosConfirmados = it
+            })
+            estadoPausa = Ui.cuerpo(this@MainActivity, "").apply {
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }
+            agregar(estadoPausa, 8)
+            pausaRadar = accionSecundaria(getString(R.string.alertas_pausa)) { alternarPausa() }
+            agregar(pausaRadar, 6)
+        }, 12)
+        opcionesAjustes.agregar(permisosAvisos, 12)
+        actualizarEstadoPermiso()
         val accionBateria = if (sinOptimizacion) null else ::pedirSinOptimizacionBateria
         val descripcionBateria = if (sinOptimizacion) "El radar funciona sin restricciones de batería."
             else "Optimización activa · Toca para permitir la actividad."
         opcionesAjustes.agregar(Ui.filaAjuste(
             this, "Actividad en segundo plano", descripcionBateria, sinOptimizacion, accionBateria
         ), 10)
+        opcionesAjustes.agregar(tarjeta().apply {
+            agregar(titulo("Copia de seguridad"))
+            agregar(accionSecundaria("Exportar backup JSON") { exportarBackup() }, 8)
+            agregar(accionSecundaria("Importar backup JSON") { importarBackup() }, 8)
+        }, 12)
+        pintarSalud()
+    }
+
+    private fun preferencia(nombre: String, marcada: Boolean, guardar: (Boolean) -> Unit) =
+        Switch(this).apply {
+            text = nombre
+            minHeight = dp(48)
+            isChecked = marcada
+            setTextColor(claro)
+            setOnCheckedChangeListener { vista, valor ->
+                vista.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                guardar(valor)
+                actualizarEstadoPermiso()
+            }
+        }
+
+    private fun actualizarEstadoPermiso() {
+        val notificaciones = getSystemService(NotificationManager::class.java)
+        val habilitadas = notificaciones.areNotificationsEnabled()
+        val silenciadas = avisosSilenciados(notificaciones)
+        val descripcion = when {
+            !habilitadas -> "Desactivadas · Toca para gestionar el permiso."
+            silenciadas -> "Canal de chollos desactivado · Toca para gestionarlo."
+            else -> "Activadas · Toca para gestionar los avisos."
+        }
+        permisosAvisos.removeAllViews()
+        permisosAvisos.agregar(Ui.filaAjuste(this, "Notificaciones", descripcion, habilitadas && !silenciadas) {
+            gestionarNotificaciones()
+        })
+    }
+
+    private fun alternarPausa() {
+        val ahora = System.currentTimeMillis()
+        val pausado = almacen.pausaHastaMs > ahora
+        if (!almacen.activo && !pausado) return
+        almacen.pausaHastaMs = if (pausado) 0L else ahora + RadarService.PAUSA_MANUAL_MS
+        if (almacen.activo) RadarService.iniciar(this)
+        pintar()
+    }
+
+    private fun pintarSalud() {
+        if (!::saludRadar.isInitialized) return
+        val ahora = System.currentTimeMillis()
+        saludRadar.actualizar(almacen.salud, ahora)
+        val pausa = TarjetaSaludFormatter.pausa(almacen.pausaHastaMs, ahora)
+        val texto = pausa ?: getString(R.string.alertas_sin_pausa)
+        if (estadoPausa.text.toString() != texto) estadoPausa.text = texto
+        val accion = getString(if (pausa != null) R.string.alertas_reanudar else R.string.alertas_pausa)
+        if (pausaRadar.text.toString() != accion) pausaRadar.text = accion
+        pausaRadar.isEnabled = pausa != null || almacen.activo
+    }
+
+    private fun seleccionarRadar(config: RadarConfig?, desplazar: Boolean = false) {
+        seleccionado = config?.id
+        exclusionesPlantilla = emptyList()
+        nombreRadar.setText(config?.nombre.orEmpty())
+        if (config != null) {
+            val b = config.busqueda
+            producto.setText(b.producto)
+            ciudad.setSelection(CIUDADES.indexOf(b.ciudad).coerceAtLeast(0))
+            radio.setText(String.format(java.util.Locale.ROOT, "%d", b.radioKm))
+            min.setText(formatoPrecio(b.precioMin))
+            max.setText(formatoPrecio(b.precioMax))
+        }
+        filtrosAvanzados.isEnabled = seleccionado == MultiBusqueda.ID_PRINCIPAL
+        pintar()
+        if (desplazar) {
+            pantallas[0].smoothScrollTo(0, 0)
+            nombreRadar.requestFocus()
+        }
+    }
+
+    private fun aplicarPlantilla(plantilla: PlantillaBusqueda) {
+        if (nombreRadar.text.isNullOrBlank()) nombreRadar.setText(plantilla.nombre)
+        producto.setText(plantilla.producto)
+        min.setText(String.format(java.util.Locale.ROOT, "%d", plantilla.minimo))
+        max.setText(String.format(java.util.Locale.ROOT, "%d", plantilla.maximo))
+        exclusionesPlantilla = plantilla.exclusiones
+        Toast.makeText(this, "Plantilla aplicada. Revisa el rango y guarda la búsqueda.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun filtrosConPlantilla(config: ConfigFiltros): ConfigFiltros = config.copy(
+        palabrasExcluidas = (config.palabrasExcluidas + exclusionesPlantilla).distinct(),
+    )
+
+    private fun guardarBusqueda(mostrarConfirmacion: Boolean = true): Boolean {
+        val busqueda = leerBusqueda() ?: return false
+        val nombre = nombreRadar.text.toString().trim()
+        if (nombre.isEmpty()) {
+            nombreRadar.error = "Escribe un nombre para el radar"
+            nombreRadar.requestFocus()
+            return false
+        }
+        val actual = almacen.radares().firstOrNull { it.id == seleccionado }
+        val filtros = filtrosConPlantilla(actual?.filtros ?: ConfigFiltros())
+        val nuevo = actual?.copy(nombre = nombre, busqueda = busqueda, filtros = filtros)
+            ?: RadarConfig(MultiBusqueda.nuevoId(), nombre, busqueda, filtros)
+        val error = almacen.guardarRadar(nuevo)
+        if (error != null) {
+            Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+            return false
+        }
+        seleccionado = nuevo.id
+        exclusionesPlantilla = emptyList()
+        if (mostrarConfirmacion) Toast.makeText(this, "Búsqueda guardada", Toast.LENGTH_SHORT).show()
+        pintar()
+        return true
+    }
+
+    private fun confirmarEliminarRadar(radar: RadarConfig) {
+        AlertDialog.Builder(this).setTitle("¿Eliminar radar?")
+            .setMessage("Se eliminará «${radar.nombre}» y su historial de precios.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Eliminar") { _, _ ->
+                if (almacen.radares().size > 1) {
+                    almacen.eliminarRadar(radar.id)
+                    if (seleccionado == radar.id) seleccionarRadar(almacen.radares().firstOrNull())
+                    else pintar()
+                }
+            }.show()
+    }
+
+    private fun exportarBackup() {
+        AlertDialog.Builder(this).setTitle("Exportar backup JSON")
+            .setItems(arrayOf("Copiar JSON", "Compartir JSON")) { _, opcion ->
+                val json = almacen.exportarBackupJson()
+                if (opcion == 0) {
+                    getSystemService(ClipboardManager::class.java).setPrimaryClip(
+                        ClipData.newPlainText("Copia de Snipr", json)
+                    )
+                    if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Copia guardada en el portapapeles", Toast.LENGTH_SHORT).show()
+                } else {
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_TEXT, json)
+                    }, "Compartir copia de Snipr"))
+                }
+            }.show()
+    }
+
+    private fun importarBackup() {
+        val entrada = Ui.campo(this, "Pega el JSON de Snipr", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE).apply {
+            minLines = 4
+            maxLines = 10
+            gravity = Gravity.TOP or Gravity.START
+        }
+        val dialogo = AlertDialog.Builder(this).setTitle("Importar backup JSON")
+            .setMessage("La copia sustituirá tus radares, favoritos y avisos actuales.")
+            .setView(columna(16).apply { agregar(entrada) })
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Importar", null).create()
+        dialogo.setOnShowListener {
+            dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (!almacen.importarBackupJson(entrada.text.toString().trim())) {
+                    entrada.error = "Copia de Snipr inválida o incompatible"
+                    entrada.requestFocus()
+                    return@setOnClickListener
+                }
+                dialogo.dismiss()
+                val radares = almacen.radares()
+                seleccionarRadar(radares.firstOrNull { it.id == seleccionado } ?: radares.firstOrNull())
+                Toast.makeText(this, "Copia restaurada", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dialogo.show()
     }
 
     override fun onPause() { super.onPause(); ui.removeCallbacks(refresco) }
@@ -425,6 +715,20 @@ class MainActivity : Activity() {
             pintar()
             return
         }
+        if (seleccionado == null || almacen.radares().firstOrNull { it.id == seleccionado }?.activa == true) {
+            if (!guardarBusqueda(mostrarConfirmacion = false)) return
+        }
+        if (almacen.radares().none { it.activa }) {
+            Toast.makeText(this, "Activa al menos un radar en Mis radares", Toast.LENGTH_SHORT).show()
+            return
+        }
+        almacen.estado = "Arrancando… la primera revisión solo aprende precios"
+        RadarService.iniciar(this)
+        almacen.activo = true
+        pintar()
+    }
+
+    private fun leerBusqueda(): Busqueda? {
         val prod = producto.text.toString().trim()
         val r = radio.text.toString().toIntOrNull()
         val pMin = precioIntroducido(min)
@@ -441,15 +745,81 @@ class MainActivity : Activity() {
             error.first.requestFocus()
             error.first.error = error.second
             getSystemService(InputMethodManager::class.java).showSoftInput(error.first, InputMethodManager.SHOW_IMPLICIT)
-            return
+            return null
         }
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(boton.windowToken, 0)
         currentFocus?.clearFocus()
-        almacen.busqueda = Busqueda(prod, CIUDADES[ciudad.selectedItemPosition], requireNotNull(r), requireNotNull(pMin), requireNotNull(pMax))
-        almacen.estado = "Arrancando… la primera revisión solo aprende precios"
-        RadarService.iniciar(this)
-        almacen.activo = true
-        pintar()
+        return Busqueda(prod, CIUDADES[ciudad.selectedItemPosition], requireNotNull(r), requireNotNull(pMin), requireNotNull(pMax))
+    }
+
+    private fun probarBusqueda() {
+        val busqueda = leerBusqueda() ?: return
+        val filtros = filtrosConPlantilla(
+            almacen.radares().firstOrNull { it.id == seleccionado }?.filtros ?: ConfigFiltros()
+        )
+        botonProbar.isEnabled = false
+        botonProbar.setText(R.string.busqueda_probando)
+        Thread({
+            val resultado = runCatching {
+                val encontrados = WallapopClient.buscar(busqueda)
+                val aceptados = encontrados.filter {
+                    MotorChollos.evaluar(busqueda, it, emptyList(), filtros) !is Descartado
+                }
+                val precios = MotorChollos.preciosValidos(aceptados.map { it.precio }, busqueda)
+                val mediana = precios.takeIf { it.isNotEmpty() }?.let(MotorChollos::mediana)
+                val mejores = aceptados.filter { it.precio <= busqueda.precioMax }.sortedBy { it.precio }.take(3)
+                Triple(encontrados.size, encontrados.size - aceptados.size, mediana to mejores)
+            }
+            ui.post {
+                if (isFinishing || isDestroyed) return@post
+                botonProbar.setText(R.string.busqueda_probar)
+                botonProbar.isEnabled = true
+                resultado.fold(
+                    onSuccess = { (total, descartados, datos) ->
+                        mostrarPrueba(total, descartados, datos.first, datos.second)
+                    },
+                    onFailure = {
+                        AlertDialog.Builder(this).setTitle("No se pudo completar la búsqueda")
+                            .setMessage("Comprueba tu conexión o vuelve a intentarlo más tarde.")
+                            .setPositiveButton("Cerrar", null).show()
+                    },
+                )
+            }
+        }, "snipr-prueba").start()
+    }
+
+    private fun mostrarPrueba(total: Int, descartados: Int, mediana: Double?, ofertas: List<Anuncio>) {
+        val contenido = columna(16)
+        contenido.agregar(Ui.cuerpo(this, "Encontrados: $total · Descartados: $descartados"))
+        contenido.agregar(Ui.cuerpo(this, "Mediana estimada: ${mediana?.let { "${formatoPrecio(it)} €" } ?: "sin muestras"}"), 8)
+        if (ofertas.isEmpty()) contenido.agregar(Ui.cuerpo(this, "Sin ofertas dentro de tu presupuesto."), 12)
+        ofertas.forEach { oferta ->
+            val card = Ui.tarjetaChollo(this, oferta.titulo, "${formatoPrecio(oferta.precio)} €", null, null, null) {
+                abrirAnuncio(oferta.url)
+            }
+            agregarFoto(card, oferta.imagenes.firstOrNull() ?: oferta.imagenUrl, oferta.titulo)
+            contenido.agregar(card, 10)
+        }
+        AlertDialog.Builder(this).setTitle("Resultado de la búsqueda")
+            .setView(ScrollView(this).apply { addView(contenido) })
+            .setPositiveButton("Cerrar", null).show()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        abrirAvisoDeNotificacion(intent)
+    }
+
+    private fun abrirAvisoDeNotificacion(intent: Intent) {
+        val url = intent.getStringExtra(RadarService.EXTRA_URL_AVISO)?.takeIf { it.isNotBlank() } ?: return
+        intent.removeExtra(RadarService.EXTRA_URL_AVISO)
+        mostrarPestana(1)
+        val guardados = almacen.chollos()
+        val aviso = (0 until guardados.length()).asSequence().mapNotNull(guardados::optJSONObject)
+            .firstOrNull { it.optString("url") == url }
+        if (aviso != null) abrirDetalle(aviso)
+        else Toast.makeText(this, "Este aviso ya no está en el historial", Toast.LENGTH_SHORT).show()
     }
 
     private fun pintar() {
@@ -463,123 +833,234 @@ class MainActivity : Activity() {
             boton.text = if (activo) "Detener radar" else "Iniciar radar"
             boton.setTextColor(if (activo) acentoLegible else sobreAcento)
             boton.setBackgroundResource(if (activo) R.drawable.bg_boton_secundario else R.drawable.bg_boton_primario)
-            listOf(producto, ciudad, radio, min, max).forEach {
-                it.isEnabled = !activo
-                it.alpha = if (activo) .65f else 1f
-            }
+
         }
         val detalle = if (activo) almacen.estado else "Configura tu búsqueda para empezar a recibir avisos."
         if (estado.text.toString() != detalle) estado.text = detalle
 
+        val radares = almacen.radares()
+        val estado = radares to seleccionado
+        if (estado != estadoGestor) {
+            estadoGestor = estado
+            gestor.actualizar(radares, seleccionado)
+        }
+        guardarRadar.text = if (seleccionado == null) "Crear radar" else "Guardar búsqueda"
+        filtrosAvanzados.isEnabled = seleccionado == MultiBusqueda.ID_PRINCIPAL
+        val resumen = seleccionado?.let(almacen::resumenMercado)
+        mercado.visibility = if (resumen == null) View.GONE else View.VISIBLE
+        if (resumen != null && resumen != ultimoMercado) {
+            ultimoMercado = resumen
+            mercado.actualizar(resumen.muestras, resumen.minimo, resumen.maximo, resumen.mediana,
+                resumen.umbralChollo, resumen.progresoCalibracionPct)
+        }
+        val filtroActivo = almacen.filtros != ConfigFiltros()
+        val etiqueta = when {
+            seleccionado != MultiBusqueda.ID_PRINCIPAL -> "Filtros avanzados · Radar principal"
+            filtroActivo -> "Filtros avanzados · Activos"
+            else -> "Filtros avanzados"
+        }
+        if (filtrosAvanzados.text.toString() != etiqueta) {
+            filtrosAvanzados.text = if (!etiqueta.endsWith("Activos")) etiqueta else SpannableString(etiqueta).apply {
+                val inicio = etiqueta.indexOf("Activos")
+                setSpan(BackgroundColorSpan(getColor(R.color.snipr_acento_suave)), inicio, length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(acentoLegible), inicio, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        if (pestanaActual == 2) pintarSalud()
         pintarAvisos()
     }
 
     private fun pintarAvisos() {
         val guardados = almacen.chollos()
         val contenido = guardados.toString()
-        if (contenido == avisosMostrados) return
+        val seleccion = barraAvisos.estado
+        val favoritos = almacen.favoritos()
+        if (contenido == avisosMostrados && seleccion == ultimaSeleccion && favoritos == ultimosFavoritos) return
         avisosMostrados = contenido
-        val avisos = (0 until guardados.length()).mapNotNull { guardados.optJSONObject(it) }
-            .filter { it.optString("texto").isNotBlank() }
+        ultimaSeleccion = seleccion
+        ultimosFavoritos = favoritos
+        val entradas = (0 until guardados.length()).mapNotNull(guardados::optJSONObject)
+        val avisos = filtrarAvisos(entradas.map { aviso ->
+            val ficha = AvisoCardFormatter.parsear(aviso.optString("texto"))
+            val tipo = when (ficha.categoria) {
+                "Bajada de precio" -> FiltroTipoAviso.BAJADAS
+                "Chollo detectado" -> FiltroTipoAviso.CHOLLOS
+                "Bajo tu máximo" -> FiltroTipoAviso.BAJO_MAXIMO
+                else -> FiltroTipoAviso.TODOS
+            }
+            AvisoParaFiltrar(aviso, tipo, aviso.optString("url") in favoritos,
+                "${aviso.optString("texto")} ${aviso.optString("titulo")} ${aviso.optString("desc")}",
+                aviso.optLong("t"), precioAviso(aviso, ficha.precio),
+                aviso.optInt("ahorro").takeIf { it > 0 } ?: ficha.ahorroPct)
+        }, seleccion)
+        avisosVisibles = avisos
         lista.removeAllViews()
-        resumenAvisos.visibility = if (avisos.isEmpty()) View.GONE else View.VISIBLE
-        resumenAvisos.text = if (avisos.size == 1) "1 aviso reciente" else "${avisos.size} avisos recientes"
-
+        val resumen = resumirAvisos(avisos.map(::valoresAviso))
+        val descuento = resumen.ahorroMedio?.let {
+            getString(R.string.avisos_ahorro_valor, java.text.NumberFormat.getNumberInstance().apply {
+                maximumFractionDigits = 1
+            }.format(it))
+        } ?: getString(R.string.avisos_dato_ausente)
+        resumenAvisos.text = getString(
+            R.string.avisos_resumen, resumen.cantidad, descuento,
+            resumen.mejorPrecio?.let { formatearPrecioGrafico(it) } ?: getString(R.string.avisos_dato_ausente),
+        )
+        botonComparar.isEnabled = avisos.size >= 2
+        botonVistaAvisos.setText(if (vistaCompacta) R.string.avisos_vista_tarjetas else R.string.avisos_vista_compacta)
+        botonVistaAvisos.isSelected = vistaCompacta
+        botonVistaAvisos.contentDescription = getString(
+            if (vistaCompacta) R.string.avisos_mostrar_tarjetas else R.string.avisos_mostrar_compacta
+        )
         if (avisos.isEmpty()) {
             lista.agregar(Ui.estadoVacio(
                 this,
-                "Aún no hay avisos",
-                "Cuando el radar detecte un chollo o una bajada de precio, aparecerá aquí."
+                if (entradas.isEmpty()) "Aún no hay avisos" else "Sin coincidencias",
+                if (entradas.isEmpty()) "Los chollos y bajadas aparecerán aquí." else "Prueba otro filtro o término de búsqueda.",
             ).apply {
-                agregar(accionSecundaria("Ir al radar") { mostrarPestana(0) }, 16)
+                if (entradas.isEmpty()) agregar(accionSecundaria("Ir al radar") { mostrarPestana(0) }, 16)
+                else agregar(accionSecundaria("Limpiar filtros") {
+                    barraAvisos.actualizar(BarraFiltrosAvisos.Estado())
+                    pintarAvisos()
+                }, 16)
             })
             return
         }
-
-        val formatoDia = android.text.format.DateFormat.getMediumDateFormat(this)
-        val formatoHora = android.text.format.DateFormat.getTimeFormat(this)
         avisos.forEachIndexed { indice, aviso ->
-            val mensaje = aviso.optString("texto")
-            val importe = mensaje.substringBefore('\n').trim()
-            val detalle = mensaje.substringAfter('\n', "").trim()
-            val enlace = aviso.optString("url")
-            val precio = importeAviso.find(importe)?.value
-            val ahorro = descuentoAviso.find(importe)?.groupValues?.get(1)?.toIntOrNull()
-            val categoria = when {
-                importe.startsWith("📉") || "Bajada" in importe -> "Bajada de precio"
-                importe.startsWith("🔥") || ahorro != null -> "Chollo detectado"
-                importe.startsWith("👀") || "bajo tu máximo" in importe -> "Bajo tu máximo"
-                else -> null
-            }
-            val formateado = AvisoCardFormatter.parsear(mensaje)
-            val tituloAnuncio = aviso.optString("titulo").trim().ifBlank { formateado.titulo }
-            val descripcion = aviso.optString("desc").trim()
-            val imagenUrl = aviso.optString("img").trim()
-            val precioMostrado = formateado.precio ?: precio
-            val ahorroMostrado = aviso.optInt("ahorro", 0).takeIf { it > 0 } ?: formateado.ahorroPct ?: ahorro
-            val categoriaMostrada = formateado.categoria ?: categoria
-            val referenciaMostrada = formateado.referencia
-
-            val fecha = aviso.optLong("t")
-            val fechaTexto = if (fecha > 0) {
-                val instante = Date(fecha)
-                val relativa = AvisoCardFormatter.tiempoRelativo(fecha)
-                val exacta = "${formatoDia.format(instante)} · ${formatoHora.format(instante)}"
-                if (relativa != null) "$relativa · $exacta" else exacta
-            } else null
-
-            val detalleAviso = DetalleAviso(
-                titulo = tituloAnuncio.ifBlank { importe },
-                descripcion = descripcion,
-                precio = precioMostrado,
-                referencia = referenciaMostrada,
-                ahorroPct = ahorroMostrado,
-                categoria = categoriaMostrada,
-                fechaTexto = fechaTexto,
-                imagenUrl = imagenUrl,
-                url = enlace,
-            )
-
-            val tarjetaAviso = if (precioMostrado != null && tituloAnuncio.isNotBlank()) {
-                Ui.tarjetaChollo(this, tituloAnuncio, precioMostrado, referenciaMostrada, ahorroMostrado, categoriaMostrada) {
-                    DetalleAvisoDialog.mostrar(this, detalleAviso) { abrirAnuncio(it) }
+            val detalle = detalleAviso(aviso)
+            val tarjeta = if (vistaCompacta) {
+                Ui.tarjeta(this, pulsable = true).apply {
+                    agregar(titulo(detalle.titulo))
+                    val linea = listOfNotNull(detalle.precio, detalle.ahorroPct?.let { "−$it %" }, detalle.categoria)
+                    if (linea.isNotEmpty()) agregar(Ui.cuerpo(this@MainActivity, linea.joinToString(" · ")), 4)
+                    setOnClickListener { abrirDetalle(aviso) }
                 }
-            } else {
-                tarjeta().apply {
-                    if (importe.isNotBlank() && detalle.isNotBlank()) agregar(texto(importe, 14, acentoLegible, true))
-                    agregar(Ui.titulo(this@MainActivity, tituloAnuncio.ifBlank { importe }), 4)
-                    setOnClickListener { DetalleAvisoDialog.mostrar(this@MainActivity, detalleAviso) { abrirAnuncio(it) } }
+            } else if (detalle.precio != null) {
+                Ui.tarjetaChollo(this, detalle.titulo, detalle.precio, detalle.referencia, detalle.ahorroPct,
+                    detalle.categoria) { abrirDetalle(aviso) }
+            } else tarjeta().apply { agregar(titulo(detalle.titulo)) }
+            if (!vistaCompacta) agregarFoto(tarjeta, detalle.imagenes.firstOrNull() ?: detalle.imagenUrl, detalle.titulo)
+            tarjeta.apply {
+                detalle.fechaTexto?.let { agregar(texto(it, 13, secundario), 4) }
+                if (!vistaCompacta) agregar(accionSecundaria("Ver detalles") { abrirDetalle(aviso) }, 8)
+                if (detalle.url.isNotBlank() && !vistaCompacta) {
+                    agregar(parejaDeCampos(
+                        accionSecundaria(if (detalle.favorito) "★ Favorito" else "☆ Favorito") {
+                            almacen.alternarFavorito(detalle.url)
+                            pintarAvisos()
+                        }.apply {
+                            isSelected = detalle.favorito
+                            contentDescription = getString(
+                                if (detalle.favorito) R.string.aviso_favorito_quitar else R.string.aviso_favorito_agregar,
+                                detalle.titulo,
+                            )
+                        },
+                        accionSecundaria("Eliminar") {
+                            AlertDialog.Builder(this@MainActivity).setTitle("¿Eliminar aviso?")
+                                .setMessage(detalle.titulo).setNegativeButton("Cancelar", null)
+                                .setPositiveButton("Eliminar") { _, _ ->
+                                    almacen.eliminarChollo(detalle.url)
+                                    pintarAvisos()
+                                }.show()
+                        }.apply { contentDescription = getString(R.string.aviso_eliminar, detalle.titulo) }
+                    ), 8)
                 }
             }
-
-            if (imagenUrl.isNotBlank()) {
-                val foto = ImageView(this).apply {
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    background = forma(elevado, 14)
-                    clipToOutline = true
-                    contentDescription = "Foto de ${tituloAnuncio.ifBlank { "la oferta" }}"
-                }
-                tarjetaAviso.addView(
-                    foto,
-                    0,
-                    LinearLayout.LayoutParams(-1, dp(156)).apply { bottomMargin = dp(12) },
-                )
-                ImagenLoader.cargar(foto, imagenUrl) { foto.visibility = View.GONE }
-            }
-
-            tarjetaAviso.apply {
-                if (!fechaTexto.isNullOrBlank()) {
-                    agregar(texto(fechaTexto, 13, secundario), 8)
-                }
-                agregar(accionSecundaria("Ver detalles") {
-                    DetalleAvisoDialog.mostrar(this@MainActivity, detalleAviso) { abrirAnuncio(it) }
-                }.apply {
-                    contentDescription = "Ver detalles de ${tituloAnuncio.ifBlank { importe }}"
-                }, 12)
-            }
-            lista.agregar(tarjetaAviso, if (indice == 0) 0 else 10)
-            if (pestanaActual == 1 && indice < 5) Ui.animarEntrada(tarjetaAviso, indice)
+            lista.agregar(tarjeta, if (indice == 0) 0 else 10)
+            if (pestanaActual == 1 && indice < 5) Ui.animarEntrada(tarjeta, indice)
         }
+    }
+
+    private fun elegirComparacion() {
+        val disponibles = avisosVisibles
+        if (disponibles.size < 2) return
+        val etiquetas = disponibles.map {
+            val detalle = detalleAviso(it)
+            listOfNotNull(detalle.titulo, detalle.precio).joinToString(" · ")
+        }.toTypedArray()
+        val elegidos = linkedSetOf<Int>()
+        val dialogo = AlertDialog.Builder(this).setTitle("Elige dos avisos")
+            .setMultiChoiceItems(etiquetas, null) { dialog, indice, marcado ->
+                if (!marcado) elegidos.remove(indice)
+                else if (elegidos.size < 2) elegidos.add(indice)
+                else (dialog as AlertDialog).listView.setItemChecked(indice, false)
+                (dialog as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = elegidos.size == 2
+            }
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Comparar") { _, _ ->
+                val ofertas = elegidos.map { disponibles[it] }.map {
+                    OfertaComparable(detalleAviso(it), valoresAviso(it))
+                }
+                if (ofertas.size == 2) ComparadorAvisosDialog.mostrar(this, ofertas[0], ofertas[1], ::abrirAnuncio)
+            }
+            .create()
+        dialogo.setOnShowListener { dialogo.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false }
+        dialogo.show()
+    }
+
+    private fun valoresAviso(aviso: JSONObject): ValoresComparacion {
+        val ficha = AvisoCardFormatter.parsear(aviso.optString("texto"))
+        val referencia = aviso.optDouble("ref").takeIf { it.isFinite() && it > 0.0 }
+            ?: ficha.referencia?.trim()?.removePrefix("~")?.removeSuffix("€")?.trim()
+                ?.replace(',', '.')?.toDoubleOrNull()
+        return ValoresComparacion(
+            precioAviso(aviso, ficha.precio), referencia,
+            aviso.optInt("ahorro").takeIf { it > 0 } ?: ficha.ahorroPct,
+        )
+    }
+
+    private fun precioAviso(aviso: JSONObject, historico: String?): Double? =
+        aviso.optDouble("precio").takeIf { it.isFinite() && it >= 0.0 }
+            ?: historico?.substringBefore('€')?.trim()?.replace(',', '.')?.toDoubleOrNull()
+
+    private fun detalleAviso(aviso: JSONObject): DetalleAviso {
+        val ficha = AvisoCardFormatter.parsear(aviso.optString("texto"))
+        val instante = aviso.optLong("t")
+        val fecha = if (instante > 0) {
+            val fecha = Date(instante)
+            val dia = android.text.format.DateFormat.getMediumDateFormat(this).format(fecha)
+            val hora = android.text.format.DateFormat.getTimeFormat(this).format(fecha)
+            "$dia · $hora"
+        } else null
+        val url = aviso.optString("url")
+        val fotos = aviso.optJSONArray("imgs")
+        return DetalleAviso(
+            titulo = aviso.optString("titulo").trim().ifBlank { ficha.titulo },
+            descripcion = aviso.optString("desc").trim(),
+            precio = precioAviso(aviso, ficha.precio)?.let { "${formatoPrecio(it)} €" } ?: ficha.precio,
+            referencia = aviso.optDouble("ref").takeIf { it.isFinite() }?.let { "${formatoPrecio(it)} €" }
+                ?: ficha.referencia,
+            ahorroPct = aviso.optInt("ahorro").takeIf { it > 0 } ?: ficha.ahorroPct,
+            categoria = ficha.categoria,
+            fechaTexto = fecha,
+            imagenUrl = aviso.optString("img"),
+            url = url,
+            imagenes = if (fotos == null) emptyList() else (0 until fotos.length()).map { fotos.optString(it) }
+                .filter { it.isNotBlank() },
+            favorito = almacen.esFavorito(url),
+            precioAnterior = aviso.optDouble("precioAnterior").takeIf { it.isFinite() },
+            histPrecios = almacen.historialPrecios(aviso).map { it.timestampMs to it.precio },
+        )
+    }
+
+    private fun abrirDetalle(aviso: JSONObject) {
+        val detalle = detalleAviso(aviso)
+        val alternar: (() -> Boolean)? = detalle.url.takeIf { it.isNotBlank() }?.let { url ->
+            { almacen.alternarFavorito(url).also { pintarAvisos() } }
+        }
+        DetalleAvisoDialog.mostrar(this, detalle, alternar, ::abrirAnuncio)
+    }
+
+    private fun agregarFoto(tarjeta: LinearLayout, url: String, titulo: String) {
+        if (url.isBlank()) return
+        val foto = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = forma(elevado, 14)
+            clipToOutline = true
+            contentDescription = "Foto de $titulo"
+        }
+        tarjeta.addView(foto, 0, LinearLayout.LayoutParams(-1, dp(156)).apply { bottomMargin = dp(12) })
+        ImagenLoader.cargar(foto, url) { foto.visibility = View.GONE }
     }
 
     private fun abrirAnuncio(enlace: String) {

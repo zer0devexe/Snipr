@@ -8,6 +8,7 @@ import android.content.Context
 import android.graphics.Paint
 import android.text.InputType
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
@@ -62,7 +63,10 @@ object Ui {
             setTextColor(ctx.color(color))
             minHeight = ctx.dimen(R.dimen.snipr_alto_boton)
             stateListAnimator = null
-            setOnClickListener { onClick() }
+            setOnClickListener { vista ->
+                vista.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClick()
+            }
         }
 
     /** Botón principal (fondo acento). */

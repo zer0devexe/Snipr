@@ -1,0 +1,9 @@
+<resources>
+    <string name="avisos_dato_ausente">—</string>
+    <string name="avisos_ahorro_valor">%1$s %%</string>
+    <string name="avisos_resumen">Avisos: %1$d · Ahorro medio: %2$s · Mejor precio: %3$s</string>
+    <string name="avisos_vista_tarjetas">Tarjetas</string>
+    <string name="avisos_vista_compacta">Compacta</string>
+    <string name="avisos_mostrar_tarjetas">Cambiar a la vista de tarjetas</string>
+    <string name="avisos_mostrar_compacta">Cambiar a la vista compacta</string>
+</resources>
