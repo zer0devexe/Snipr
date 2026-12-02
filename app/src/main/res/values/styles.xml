@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.Snipr" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">@color/snipr_acento</item>
+        <item name="android:colorPrimary">@color/snipr_fondo</item>
+        <item name="android:colorPrimaryDark">@color/snipr_fondo</item>
+        <item name="android:colorControlNormal">@color/snipr_texto_secundario</item>
+        <item name="android:colorControlActivated">@color/snipr_acento</item>
+        <item name="android:colorControlHighlight">@color/snipr_ripple</item>
+        <item name="android:textColorPrimary">@color/snipr_texto</item>
+        <item name="android:textColorSecondary">@color/snipr_texto_secundario</item>
+        <item name="android:textColorHint">@color/snipr_texto_terciario</item>
+        <item name="android:colorBackground">@color/snipr_fondo</item>
+        <item name="android:windowBackground">@color/snipr_fondo</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">@bool/snipr_barras_claras</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/snipr_barras_claras</item>
+    </style>
+
+    <!-- Texto -->
+    <style name="Snipr.Text" parent="android:TextAppearance.Material">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColor">@color/snipr_texto</item>
+    </style>
+    <style name="Snipr.Text.Display">
+        <item name="android:fontFamily">sans-serif-black</item>
+        <item name="android:textSize">@dimen/snipr_texto_display</item>
+        <item name="android:letterSpacing">-0.02</item>
+    </style>
+    <style name="Snipr.Text.Title">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">@dimen/snipr_texto_titulo</item>
+    </style>
+    <style name="Snipr.Text.Body">
+        <item name="android:textSize">@dimen/snipr_texto_cuerpo</item>
+        <item name="android:textColor">@color/snipr_texto_secundario</item>
+    </style>
+    <style name="Snipr.Text.Caption">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">@dimen/snipr_texto_caption</item>
+        <item name="android:textColor">@color/snipr_texto_terciario</item>
+        <item name="android:letterSpacing">0.06</item>
+        <item name="android:textAllCaps">true</item>
+    </style>
+    <style name="Snipr.Text.Price">
+        <item name="android:fontFamily">sans-serif-black</item>
+        <item name="android:textSize">@dimen/snipr_texto_precio</item>
+        <item name="android:textColor">@color/snipr_acento</item>
+    </style>
+
+    <!-- Botones -->
+    <style name="Snipr.Button" parent="android:Widget.Material.Button.Borderless">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">@dimen/snipr_alto_boton</item>
+        <item name="android:paddingStart">@dimen/snipr_esp_l</item>
+        <item name="android:paddingEnd">@dimen/snipr_esp_l</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+    <style name="Snipr.Button.Primary">
+        <item name="android:background">@drawable/bg_boton_primario</item>
+        <item name="android:textColor">@color/snipr_sobre_acento</item>
+    </style>
+    <style name="Snipr.Button.Secondary">
+        <item name="android:background">@drawable/bg_boton_secundario</item>
+        <item name="android:textColor">@color/snipr_texto</item>
+    </style>
+    <style name="Snipr.EditText" parent="android:Widget.Material.EditText">
+        <item name="android:background">@drawable/bg_campo</item>
+        <item name="android:minHeight">@dimen/snipr_alto_campo</item>
+        <item name="android:paddingStart">@dimen/snipr_esp_m</item>
+        <item name="android:paddingEnd">@dimen/snipr_esp_m</item>
+        <item name="android:textColor">@color/snipr_texto</item>
+        <item name="android:textColorHint">@color/snipr_texto_terciario</item>
+        <item name="android:textSize">@dimen/snipr_texto_cuerpo</item>
+    </style>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="snipr_fondo">#0B0F17</color>
+    <color name="snipr_superficie">#141A24</color>
+    <color name="snipr_superficie_alta">#1C2431</color>
+    <color name="snipr_borde">#26303F</color>
+    <color name="snipr_texto">#F2F5F9</color>
+    <color name="snipr_texto_secundario">#A3AEBD</color>
+    <color name="snipr_texto_terciario">#6B7686</color>
+    <color name="snipr_acento">#C6FF3D</color>
+    <color name="snipr_acento_suave">#26C6FF3D</color>
+    <color name="snipr_sobre_acento">#0B0F17</color>
+    <color name="snipr_aviso">#FF6B5A</color>
+    <color name="snipr_aviso_suave">#26FF6B5A</color>
+    <color name="snipr_ripple">#33FFFFFF</color>
+    <color name="snipr_cabecera_inicio">#1A2A12</color>
+    <color name="snipr_cabecera_fin">#0B0F17</color>
+    <color name="snipr_icono_fondo">#0B0F17</color>
+    <color name="snipr_icono_fondo_fin">#16202E</color>
+    <color name="snipr_icono_acento">#C6FF3D</color>
+</resources>

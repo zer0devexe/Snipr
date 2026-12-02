@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ilustración de estado vacío: radar barriendo sin resultados (160dp). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="160dp" android:height="160dp" android:viewportWidth="160" android:viewportHeight="160">
+    <path android:fillColor="@color/snipr_acento_suave" android:pathData="M80,8a72,72 0 1,1 0,144a72,72 0 1,1 0,-144" />
+    <path android:strokeColor="@color/snipr_borde" android:strokeWidth="2" android:pathData="M80,24a56,56 0 1,1 0,112a56,56 0 1,1 0,-112" />
+    <path android:strokeColor="@color/snipr_borde" android:strokeWidth="2" android:pathData="M80,46a34,34 0 1,1 0,68a34,34 0 1,1 0,-68" />
+    <path android:strokeColor="@color/snipr_borde" android:strokeWidth="1.5" android:pathData="M80,12L80,148M12,80L148,80" />
+    <path android:fillColor="@color/snipr_acento" android:fillAlpha="0.35" android:pathData="M80,80L80,24A56,56 0 0,1 128.5,52Z" />
+    <path android:strokeColor="@color/snipr_acento" android:strokeWidth="3" android:strokeLineCap="round" android:pathData="M80,80L128.5,52" />
+    <path android:fillColor="@color/snipr_acento" android:pathData="M80,74a6,6 0 1,1 0,12a6,6 0 1,1 0,-12" />
+    <path android:fillColor="@color/snipr_aviso" android:pathData="M110,98a5,5 0 1,1 0,10a5,5 0 1,1 0,-10" />
+    <path android:fillColor="@color/snipr_texto_terciario" android:pathData="M54,56a3.5,3.5 0 1,1 0,7a3.5,3.5 0 1,1 0,-7" />
+</vector>

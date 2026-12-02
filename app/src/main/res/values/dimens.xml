@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="snipr_esp_xxs">4dp</dimen>
+    <dimen name="snipr_esp_xs">8dp</dimen>
+    <dimen name="snipr_esp_s">12dp</dimen>
+    <dimen name="snipr_esp_m">16dp</dimen>
+    <dimen name="snipr_esp_l">24dp</dimen>
+    <dimen name="snipr_esp_xl">32dp</dimen>
+    <dimen name="snipr_radio_s">8dp</dimen>
+    <dimen name="snipr_radio_m">14dp</dimen>
+    <dimen name="snipr_radio_l">20dp</dimen>
+    <dimen name="snipr_radio_pildora">999dp</dimen>
+    <dimen name="snipr_borde">1dp</dimen>
+    <dimen name="snipr_alto_boton">52dp</dimen>
+    <dimen name="snipr_alto_campo">52dp</dimen>
+    <dimen name="snipr_texto_display">34sp</dimen>
+    <dimen name="snipr_texto_titulo">20sp</dimen>
+    <dimen name="snipr_texto_cuerpo">15sp</dimen>
+    <dimen name="snipr_texto_caption">12sp</dimen>
+    <dimen name="snipr_texto_precio">28sp</dimen>
+</resources>

@@ -1,0 +1,16 @@
+{
+  "descuentoMinimo": 0.25,
+  "minMuestras": 10,
+  "pausaNocturna": [2, 7],
+  "busquedas": [
+    {
+      "nombre": "PS5 Madrid",
+      "producto": "ps5",
+      "lat": 40.4168,
+      "lon": -3.7038,
+      "radioKm": 30,
+      "precioMin": 100,
+      "precioMax": 300
+    }
+  ]
+}

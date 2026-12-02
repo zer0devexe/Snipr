@@ -1,0 +1,12 @@
+.gradle/
+build/
+/app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+prototipo-node/datos.json
+.kotlin/
+captures/
+node_modules/
+prototipo-node/datos.json.tmp

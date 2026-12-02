@@ -1,0 +1,10 @@
+{
+  "name": "radar-chollos-prototipo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node radar.mjs",
+    "once": "node radar.mjs --once",
+    "test": "node --test"
+  }
+}

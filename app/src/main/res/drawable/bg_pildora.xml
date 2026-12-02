@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/snipr_superficie_alta" />
+    <stroke android:width="@dimen/snipr_borde" android:color="@color/snipr_borde" />
+    <corners android:radius="@dimen/snipr_radio_pildora" />
+</shape>
