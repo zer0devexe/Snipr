@@ -38,4 +38,39 @@ class RadarTest {
             anuncio.copy(imagenUrl = "https://cdn.wallapop.com/images/1.jpg").imagenUrl,
         )
     }
+
+    // --- Fachada con filtros ---
+
+    @Test
+    fun fachadaEvaluarAceptaFiltros() {
+        val a = Anuncio("1", "PS5 slim", "", 140.0, "u", reservado = false)
+        val h = List(10) { 200.0 }
+        assertTrue(Radar.evaluar(busqueda, a, h) is Veredicto.Chollo)
+        assertTrue(Radar.evaluar(busqueda, a, h, ConfigFiltros(palabrasExcluidas = listOf("slim"))) is Veredicto.Descartado)
+    }
+
+    @Test
+    fun fachadaResumenMercado() {
+        val r = Radar.resumenMercado(List(10) { 200.0 }, busqueda)
+        assertTrue(r.calibrado)
+        assertEquals(200.0, r.mediana!!, 0.0001)
+    }
+
+    @Test
+    fun typealiasDeMultiBusqueda() {
+        val r: RadarConfig = RadarConfig("x", "Consolas", busqueda)
+        val d: com.radarchollos.domain.RadarConfig = r
+        assertEquals("x", d.id)
+        assertTrue(d.activa)
+        val pp: PuntoPrecio = com.radarchollos.domain.PuntoPrecio(1L, 10.0)
+        assertEquals(10.0, pp.precio, 0.0)
+    }
+
+    @Test
+    fun typealiasDeSalud() {
+        val m: MetricasSalud = com.radarchollos.domain.MetricasSalud(escaneosOk = 2)
+        assertEquals(2, m.escaneosOk)
+        val e: EstadoSalud = com.radarchollos.domain.EstadoSalud.FRENADO
+        assertEquals("FRENADO", e.name)
+    }
 }

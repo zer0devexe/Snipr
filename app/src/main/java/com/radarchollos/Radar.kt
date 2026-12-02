@@ -12,6 +12,12 @@ typealias Anuncio = com.radarchollos.domain.Anuncio
 typealias Veredicto = com.radarchollos.domain.Veredicto
 typealias HttpFrenado = com.radarchollos.network.HttpFrenado
 typealias Almacen = com.radarchollos.data.Almacen
+typealias ConfigFiltros = com.radarchollos.domain.ConfigFiltros
+typealias ResumenMercado = com.radarchollos.domain.ResumenMercado
+typealias RadarConfig = com.radarchollos.domain.RadarConfig
+typealias PuntoPrecio = com.radarchollos.domain.PuntoPrecio
+typealias MetricasSalud = com.radarchollos.domain.MetricasSalud
+typealias EstadoSalud = com.radarchollos.domain.EstadoSalud
 
 object Radar {
     const val DESCUENTO_MINIMO = MotorChollos.DESCUENTO_MINIMO
@@ -22,8 +28,15 @@ object Radar {
     fun referencia(historial: List<Double>, b: Busqueda): Double? =
         MotorChollos.referencia(historial, b)
 
-    fun evaluar(b: Busqueda, a: Anuncio, historial: List<Double>): Veredicto =
-        MotorChollos.evaluar(b, a, historial)
+    fun evaluar(
+        b: Busqueda,
+        a: Anuncio,
+        historial: List<Double>,
+        filtros: ConfigFiltros = ConfigFiltros(),
+    ): Veredicto = MotorChollos.evaluar(b, a, historial, filtros)
+
+    fun resumenMercado(historial: List<Double>, b: Busqueda, filtros: ConfigFiltros = ConfigFiltros()): ResumenMercado =
+        MotorChollos.resumenMercado(historial, b, filtros)
 
     fun esBajadaSignificativa(precioAnterior: Double, precioActual: Double): Boolean =
         MotorChollos.esBajadaSignificativa(precioAnterior, precioActual)
