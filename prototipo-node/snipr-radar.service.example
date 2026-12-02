@@ -1,0 +1,21 @@
+[Unit]
+Description=Snipr Radar de Chollos (Node)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=snipr
+Group=snipr
+WorkingDirectory=/opt/snipr/prototipo-node
+EnvironmentFile=-/etc/snipr/snipr.env
+ExecStart=/usr/bin/node /opt/snipr/prototipo-node/radar.mjs
+Restart=on-failure
+RestartSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/snipr/prototipo-node
+
+[Install]
+WantedBy=multi-user.target

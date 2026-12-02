@@ -17,12 +17,13 @@
 
 ## Qué hace
 
-- 🎯 **Vigila una búsqueda** (producto, ciudad, radio y rango de precio) cada 50–80 segundos.
-- 📊 **Aprende el precio real** del producto con la mediana de los anuncios que va viendo.
-- 🔥 **Te avisa de los chollos**: anuncios al menos un 25 % por debajo de esa referencia.
-- 📉 **Detecta bajadas de precio** en anuncios que ya había visto.
+- 🎯 **Vigila una búsqueda** (producto, ciudad, radio, rango de precio, descuento mínimo y palabras requeridas/excluidas) cada 50–80 segundos.
+- 📊 **Pulso del mercado**: aprende el precio real del producto (mediana, rango y P25/P75) y muestra el umbral de chollo.
+- 🔥 **Te avisa de los chollos**: anuncios por debajo de la referencia según tu descuento mínimo (por defecto 25 %).
+- 📉 **Detecta bajadas de precio** en anuncios ya vistos y muestra su evolución.
+- 🖼️ **Multi-foto, detalles y favoritos**: previsualización de fotos, galería en la ficha de detalle, guardar favoritos, compartir y abrir en Wallapop.
 - 🧹 **Filtra las trampas**: «solo caja», rotos, para piezas, réplicas, bloqueados por iCloud, «cambio», «busco»…
-- 🌙 **Duerme de 2:00 a 7:00** y frena solo si Wallapop le pide calma.
+- 🌙 **Pausa nocturna configurable** (por defecto 2:00–7:00), pausa rápida de 1 h y backoff automático si Wallapop frena peticiones.
 
 ## Capturas
 
@@ -64,7 +65,7 @@ Cada aviso tiene los botones **Abrir en Wallapop** e **Ignorar**; la notificaci�
 
 ## Cómo funciona por dentro
 
-La lógica está separada en capas bajo `com.radarchollos`:
+La arquitectura completa del monorepo (capas Android, módulos Node y diagrama) está detallada en [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md). En resumen, la lógica Android está separada en capas bajo `com.radarchollos`:
 
 - **Dominio** (`domain/Modelos.kt`, `domain/MotorChollos.kt`): modelos, normalización de texto, detección de trampas, precio de referencia y reglas de bajada.
 - **Red** (`network/WallapopClient.kt`): consultas a la búsqueda de Wallapop ordenada por novedad, con `gzip`, timeouts de 15 s / 20 s y manejo de `429`/`403` respetando `Retry-After`.
@@ -110,12 +111,14 @@ Las tareas periódicas normales de Android tienen un mínimo de 15 minutos; para
 Requisitos: **JDK 17**, **Android SDK 35** (`sdk.dir` en `local.properties` o `ANDROID_HOME`) y **Node 20+** para el prototipo.
 
 ```sh
-./gradlew assembleDebug          # compilar el APK
-./gradlew testDebugUnitTest      # tests de la app
-cd prototipo-node && npm test    # tests del prototipo
+./gradlew assembleDebug          # compilar el APK debug
+./gradlew assembleRelease        # compilar el APK release (R8 + shrinkResources)
+./gradlew testDebugUnitTest      # tests unitarios de la app
+./gradlew lintDebug              # análisis estático Android Lint
+cd prototipo-node && npm test    # tests del prototipo Node
 ```
 
-La integración continua (`.github/workflows/ci.yml`) compila el APK, pasa los tests de Kotlin y Node en cada push y publica el APK como artefacto.
+La integración continua (`.github/workflows/ci.yml`) compila debug y release, ejecuta `lintDebug` y los tests de Kotlin y Node en cada push, y publica `app-debug.apk` como artefacto.
 
 ### Estructura
 
@@ -124,13 +127,13 @@ app/                    App Android Snipr
   src/main/java/…       Kotlin (domain, network, data, ui, servicio)
   src/main/res/         Tema, colores, iconos y drawables
   src/test/             Tests unitarios JVM
-prototipo-node/         Prototipo de escritorio en Node con avisos por Telegram
+prototipo-node/         Prototipo de escritorio en Node con Telegram (fotos, --stats, --export)
 docs/                   Icono y capturas para este README
 ```
 
 ### Prototipo Node
 
-`prototipo-node/` es la primera versión del radar para ejecutar en un ordenador o servidor, con avisos por consola o Telegram. Ver su [README](prototipo-node/README.md).
+`prototipo-node/` ofrece paridad de motor para ejecutar en un ordenador o servidor: alertas por consola, Telegram (con foto), Discord o ntfy, filtros de palabras y descuento, pausa nocturna configurable, `--stats`, `--analytics`, `--export` (JSON/CSV), `--dashboard` y sincronización de backups con Android. Ver su [README](prototipo-node/README.md) y la [guía de despliegue 24/7](docs/DESPLIEGUE.md).
 
 ## Aviso
 

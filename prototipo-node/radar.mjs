@@ -12,6 +12,9 @@ import {
   estaEnPausaNocturna,
   procesarPasada,
 } from './src/engine.mjs';
+import { calcularAnalitica } from './src/analytics.mjs';
+import { exportarBackupAndroid, importarBackupAndroid } from './src/backup.mjs';
+import { iniciarDashboard } from './src/dashboard.mjs';
 import { avisar } from './src/notifier.mjs';
 import { exportarChollos, loadDb, saveDb } from './src/storage.mjs';
 import { fetchItems } from './src/wallapop.mjs';
@@ -128,13 +131,87 @@ const isMain = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fil
 
 if (isMain) {
   const args = process.argv.slice(2);
-  const ONCE = args.includes('--once');
+  const DRY_RUN = args.includes('--dry-run');
+  const ONCE = args.includes('--once') || DRY_RUN;
   const STATS = args.includes('--stats');
+  const ANALYTICS = args.includes('--analytics');
+  const DASH_IDX = args.indexOf('--dashboard');
+  const DASHBOARD = DASH_IDX !== -1;
+  const DASH_PORT = DASHBOARD && args[DASH_IDX + 1] && !args[DASH_IDX + 1].startsWith('--')
+    ? Number.parseInt(args[DASH_IDX + 1], 10)
+    : 8787;
   const EXPORT = leerArgValor(args, '--export');
+  const EXPORT_ANDROID = leerArgValor(args, '--export-android');
+  const IMPORT_ANDROID = leerArgValor(args, '--import-android');
+  const CONFIG_ARG = leerArgValor(args, '--config');
   const FIXTURE = leerArgValor(args, '--fixture');
   const DB_ARG = leerArgValor(args, '--db');
-  const CONFIG = cargarConfig();
+  const CONFIG_FILE = CONFIG_ARG ? path.resolve(CONFIG_ARG) : fileURLToPath(new URL('./config.json', import.meta.url));
   const DB_FILE = DB_ARG ? path.resolve(DB_ARG) : fileURLToPath(new URL('./datos.json', import.meta.url));
+
+  if (IMPORT_ANDROID) {
+    try {
+      const raw = fs.readFileSync(path.resolve(IMPORT_ANDROID), 'utf8');
+      const actual = fs.existsSync(CONFIG_FILE) ? JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) : {};
+      const { config: nuevaCfg, db: nuevaDb } = importarBackupAndroid(raw, actual);
+      fs.writeFileSync(CONFIG_FILE, JSON.stringify(nuevaCfg, null, 2) + '\n', 'utf8');
+      saveDb(DB_FILE, nuevaDb);
+      console.log(`Importado backup Android (${nuevaCfg.busquedas.length} búsquedas) en ${CONFIG_FILE} y ${DB_FILE}`);
+      process.exit(0);
+    } catch (e) {
+      console.error(`Error importando backup Android: ${e.message}`);
+      process.exit(1);
+    }
+  }
+
+  const CONFIG = cargarConfig();
+
+  if (EXPORT_ANDROID) {
+    try {
+      const db = loadDb(DB_FILE);
+      const backup = exportarBackupAndroid(CONFIG, db);
+      const out = path.resolve(EXPORT_ANDROID);
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      fs.writeFileSync(out, JSON.stringify(backup, null, 2) + '\n', 'utf8');
+      console.log(`Exportado backup Android (${backup.radares.length} radares, ${backup.chollos.length} chollos) en ${out}`);
+      process.exit(0);
+    } catch (e) {
+      console.error(`Error exportando backup Android: ${e.message}`);
+      process.exit(1);
+    }
+  }
+
+  if (DASHBOARD) {
+    if (!Number.isInteger(DASH_PORT) || DASH_PORT < 0 || DASH_PORT > 65535) {
+      console.error('Puerto inválido para --dashboard (usa 0–65535)');
+      process.exit(1);
+    }
+    const { server, host, port } = await iniciarDashboard({ port: DASH_PORT, dbFile: DB_FILE, config: CONFIG });
+    console.log(`Dashboard local de Snipr en http://${host}:${port}`);
+    const cerrar = () => server.close(() => process.exit(0));
+    process.on('SIGINT', cerrar);
+    process.on('SIGTERM', cerrar);
+    await new Promise(() => {});
+  }
+
+  if (ANALYTICS) {
+    const db = loadDb(DB_FILE);
+    const a = calcularAnalitica(db);
+    const mejor = a.mejorHora ? `${String(a.mejorHora.hora).padStart(2, '0')}:00 (${a.mejorHora.cantidad} chollos)` : 'sin datos';
+    console.log(`Mejor hora: ${mejor}`);
+    console.log(
+      `Eficiencia filtros: ${a.eficienciaFiltros.descartados}/${a.eficienciaFiltros.totalVistos} descartados (${a.eficienciaFiltros.tasaDescartePct} %)`,
+    );
+    if (a.topChollos.length) {
+      console.log('Top chollos:');
+      for (const c of a.topChollos) console.log(` - ${c.titulo}: ${c.precio} € (−${c.ahorroPct} %, ahorro ${c.ahorroEur} €)`);
+    }
+    if (a.mayoresBajadas.length) {
+      console.log('Mayores bajadas:');
+      for (const b of a.mayoresBajadas) console.log(` - ${b.titulo}: −${b.caidaEur} € (${b.evolucion})`);
+    }
+    process.exit(0);
+  }
 
   if (STATS) {
     const db = loadDb(DB_FILE);
@@ -189,10 +266,24 @@ if (isMain) {
   async function revisar(b) {
     const key = b.nombre;
     db[key] ??= { vistos: {}, primeraPasada: true };
-    const st = db[key];
+    const st = DRY_RUN ? structuredClone(db[key]) : db[key];
     const items = await fetchItems(b, { fixture: FIXTURE, signal: shutdownController.signal });
-    const { nuevos, bajadas, avisosDetallados, ref, totalMuestras } = procesarPasada(b, items, st, CONFIG);
-    for (const aviso of avisosDetallados) await avisar(aviso);
+    const { nuevos, bajadas, descartadosTotal, descartadosPorMotivo, avisosDetallados, ref, totalMuestras } =
+      procesarPasada(b, items, st, CONFIG);
+    if (DRY_RUN) {
+      const precios = Object.values(st.vistos ?? {})
+        .filter(v => !v?.descartado && Number.isFinite(v?.precio))
+        .map(v => v.precio);
+      const resumen = calcularResumenMercado(precios, b, CONFIG);
+      const motivos = Object.entries(descartadosPorMotivo)
+        .map(([m, n]) => `${m}: ${n}`)
+        .join(', ');
+      console.log(
+        `[DRY-RUN] ${key}: ${items.length} anuncios, ${nuevos} nuevos, ${descartadosTotal} descartados${motivos ? ` (${motivos})` : ''}, ${avisosDetallados.length} avisos potenciales · mediana ${resumen.mediana ?? 'n/a'} € · umbral ${resumen.umbralChollo ?? 'aprendiendo'}`,
+      );
+      return;
+    }
+    for (const aviso of avisosDetallados) await avisar(aviso, process.env, fetch, CONFIG);
     const cambios = bajadas > 0 ? `${nuevos} nuevos, ${bajadas} bajadas` : `${nuevos} nuevos`;
     console.log(
       `[${new Date().toLocaleTimeString('es-ES')}] ${key}: ${items.length} anuncios, ${cambios} · referencia ${ref ? Math.round(ref) + ' €' : 'aún aprendiendo'} (${totalMuestras} muestras)`,

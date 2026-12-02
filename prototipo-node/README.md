@@ -14,8 +14,12 @@ Consulta Wallapop periódicamente y avisa de anuncios por debajo del precio habi
 npm start                              # bucle (cada 50–80 s, pausa nocturna)
 npm run once                           # una pasada
 node radar.mjs --fixture resp.json     # usa un JSON local en vez de Wallapop
+node radar.mjs --dry-run               # simula una pasada sin modificar datos.json ni avisar
 node radar.mjs --stats                 # resumen de mercado aprendido por búsqueda
 node radar.mjs --export chollos.csv    # exporta chollos guardados (.json o .csv)
+node radar.mjs --export-android b.json # exporta backup compatible con Snipr Android
+node radar.mjs --import-android b.json # importa backup JSON desde Snipr Android
+node radar.mjs --dashboard 8787        # dashboard web local (incluye /api/health)
 npm test
 ```
 La primera pasada solo aprende; no avisa.
