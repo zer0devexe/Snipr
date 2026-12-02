@@ -21,12 +21,14 @@ La primera pasada solo aprende; no avisa.
 ## config.json
 | Campo | Significado |
 |---|---|
-| `descuentoMinimo` | Fracción bajo la referencia para ser chollo (0–1, p. ej. 0.25) |
+| `descuentoMinimo` | Fracción bajo la referencia para ser chollo (0–1, p. ej. `0.25`) |
+| `descuentoMinimoPct` | Opcional: porcentaje de descuento mínimo (1–99, por defecto `25`; admite sobrescritura por búsqueda) |
 | `minMuestras` | Muestras necesarias antes de usar la referencia |
 | `pausaNocturna` | `[desde, hasta]` en horas sin consultar |
-| `busquedas[]` | `nombre`, `producto`, `lat`, `lon`, `radioKm`, `precioMin` (opcional), `precioMax` |
+| `busquedas[]` | `nombre`, `producto`, `lat`, `lon`, `radioKm`, `precioMin` (opcional), `precioMax`, `palabrasRequeridas` (opcional), `palabrasExcluidas` (opcional), `descuentoMinimoPct` (opcional) |
 
 Se valida al arrancar; si hay errores se explican y el programa sale.
 
 ## Telegram
 Define `TELEGRAM_TOKEN` (token del bot de @BotFather) y `TELEGRAM_CHAT_ID`. Sin ellas los avisos salen solo por consola.
+Si el anuncio incluye foto (`imagenUrl`), la alerta se envía con `sendPhoto` (caption en HTML y botón inline **Abrir en Wallapop**); si no hay foto o `sendPhoto` falla, hace fallback automático a `sendMessage`.

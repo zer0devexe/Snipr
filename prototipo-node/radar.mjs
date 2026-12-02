@@ -22,13 +22,19 @@ export {
   purgarAntiguos,
   referencia,
 } from './src/engine.mjs';
-export { extraerItems } from './src/wallapop.mjs';
+export { extraerImagenes, extraerItems } from './src/wallapop.mjs';
 
 // Devuelve la lista de errores de config (vacía si es válida).
 export function validarConfig(c) {
   const e = [];
   if (!c || typeof c !== 'object') return ['config.json debe ser un objeto'];
-  if (!(c.descuentoMinimo > 0 && c.descuentoMinimo < 1)) e.push('descuentoMinimo debe estar entre 0 y 1 (p. ej. 0.25)');
+  if (c.descuentoMinimoPct != null && !(Number.isFinite(c.descuentoMinimoPct) && c.descuentoMinimoPct > 0 && c.descuentoMinimoPct < 100)) {
+    e.push('descuentoMinimoPct debe estar entre 1 y 99');
+  } else if (c.descuentoMinimo != null && !(c.descuentoMinimo > 0 && c.descuentoMinimo < 1)) {
+    e.push('descuentoMinimo debe estar entre 0 y 1 (p. ej. 0.25)');
+  } else if (c.descuentoMinimo == null && c.descuentoMinimoPct == null) {
+    e.push('descuentoMinimo debe estar entre 0 y 1 (p. ej. 0.25)');
+  }
   if (!(Number.isInteger(c.minMuestras) && c.minMuestras > 0)) e.push('minMuestras debe ser un entero > 0');
   const pn = c.pausaNocturna;
   if (!(Array.isArray(pn) && pn.length === 2 && pn.every(h => Number.isInteger(h) && h >= 0 && h <= 24)))
@@ -45,6 +51,12 @@ export function validarConfig(c) {
       if (!(b?.precioMax > 0)) e.push(`${n}: "precioMax" debe ser > 0`);
       if (b?.precioMin != null && !(b.precioMin >= 0 && b.precioMin < b.precioMax))
         e.push(`${n}: "precioMin" debe ser >= 0 y menor que precioMax`);
+      if (b?.descuentoMinimoPct != null && !(Number.isFinite(b.descuentoMinimoPct) && b.descuentoMinimoPct > 0 && b.descuentoMinimoPct < 100))
+        e.push(`${n}: "descuentoMinimoPct" debe estar entre 1 y 99`);
+      if (b?.palabrasRequeridas != null && !Array.isArray(b.palabrasRequeridas))
+        e.push(`${n}: "palabrasRequeridas" debe ser una lista`);
+      if (b?.palabrasExcluidas != null && !Array.isArray(b.palabrasExcluidas))
+        e.push(`${n}: "palabrasExcluidas" debe ser una lista`);
     });
   return e;
 }
@@ -124,8 +136,8 @@ if (isMain) {
     db[key] ??= { vistos: {}, primeraPasada: true };
     const st = db[key];
     const items = await fetchItems(b, { fixture: FIXTURE, signal: shutdownController.signal });
-    const { nuevos, bajadas, avisos, ref, totalMuestras } = procesarPasada(b, items, st, CONFIG);
-    for (const msg of avisos) await avisar(msg);
+    const { nuevos, bajadas, avisosDetallados, ref, totalMuestras } = procesarPasada(b, items, st, CONFIG);
+    for (const aviso of avisosDetallados) await avisar(aviso);
     const cambios = bajadas > 0 ? `${nuevos} nuevos, ${bajadas} bajadas` : `${nuevos} nuevos`;
     console.log(
       `[${new Date().toLocaleTimeString('es-ES')}] ${key}: ${items.length} anuncios, ${cambios} · referencia ${ref ? Math.round(ref) + ' €' : 'aún aprendiendo'} (${totalMuestras} muestras)`,
