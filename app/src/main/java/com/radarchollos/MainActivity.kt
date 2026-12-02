@@ -161,10 +161,9 @@ class MainActivity : Activity() {
             setBackgroundColor(panel)
             setPadding(dp(12), dp(6), dp(12), dp(6))
         }
-        estructura.agregar(View(this).apply {
-            setBackgroundColor(borde)
-            minimumHeight = dp(1).coerceAtLeast(1)
-        })
+        // Alto fijo: un View vacío con WRAP_CONTENT ocuparía todo el espacio y dejaría las páginas a 0 px.
+        estructura.addView(View(this).apply { setBackgroundColor(borde) },
+            LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)))
         estructura.agregar(navegacion)
         val iconos = listOf(R.drawable.ic_stat_snipr, R.drawable.ic_nav_bell, R.drawable.ic_nav_settings)
         tabs = listOf("Radar", "Avisos", "Ajustes").mapIndexed { indice, nombre ->
