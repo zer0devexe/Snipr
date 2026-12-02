@@ -29,4 +29,34 @@ class BarraFiltrosAvisosTest {
             estado.copy(consulta = ""),
         )
     }
+
+    private val avisos = listOf(
+        AvisoParaFiltrar("a", FiltroTipoAviso.CHOLLOS, true, "Cámara digital", 10L, 200.0, 40),
+        AvisoParaFiltrar("b", FiltroTipoAviso.BAJADAS, false, "Cámara réflex", 20L, 150.0, 40),
+        AvisoParaFiltrar("c", FiltroTipoAviso.BAJO_MAXIMO, true, "Objetivo", 30L, null, null),
+    )
+
+    @Test fun combinaFavoritosYConsultaSinTildes() {
+        val estado = BarraFiltrosAvisos.Estado(tipo = FiltroTipoAviso.FAVORITOS, consulta = "camara")
+        assertEquals(listOf("a"), filtrarAvisos(avisos, estado))
+    }
+
+    @Test fun filtraPorTipo() {
+        assertEquals(
+            listOf("b"),
+            filtrarAvisos(avisos, BarraFiltrosAvisos.Estado(tipo = FiltroTipoAviso.BAJADAS)),
+        )
+    }
+
+    @Test fun ordenaYEnviaLosValoresAusentesAlFinal() {
+        assertEquals(listOf("c", "b", "a"), filtrarAvisos(avisos, BarraFiltrosAvisos.Estado()))
+        assertEquals(
+            listOf("b", "a", "c"),
+            filtrarAvisos(avisos, BarraFiltrosAvisos.Estado(orden = OrdenAviso.MENOR_PRECIO)),
+        )
+        assertEquals(
+            listOf("b", "a", "c"),
+            filtrarAvisos(avisos, BarraFiltrosAvisos.Estado(orden = OrdenAviso.MAYOR_DESCUENTO)),
+        )
+    }
 }

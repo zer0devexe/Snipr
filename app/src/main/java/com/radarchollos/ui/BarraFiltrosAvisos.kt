@@ -179,3 +179,34 @@ class BarraFiltrosAvisos @JvmOverloads constructor(
         })
     }
 }
+
+internal data class AvisoParaFiltrar<T>(
+    val valor: T,
+    val tipo: FiltroTipoAviso,
+    val favorito: Boolean,
+    val texto: String,
+    val fecha: Long,
+    val precio: Double?,
+    val ahorro: Int?,
+)
+
+internal fun <T> filtrarAvisos(
+    avisos: List<AvisoParaFiltrar<T>>,
+    estado: BarraFiltrosAvisos.Estado,
+): List<T> {
+    val consulta = com.radarchollos.domain.FiltrosUsuario.normalizar(estado.consulta)
+    val recientes = compareByDescending<AvisoParaFiltrar<T>> { it.fecha }
+    val orden = when (estado.orden) {
+        OrdenAviso.RECIENTES -> recientes
+        OrdenAviso.MAYOR_DESCUENTO -> compareByDescending<AvisoParaFiltrar<T>> { it.ahorro ?: -1 }.then(recientes)
+        OrdenAviso.MENOR_PRECIO -> compareBy<AvisoParaFiltrar<T>> { it.precio ?: Double.POSITIVE_INFINITY }.then(recientes)
+    }
+    return avisos.filter {
+        val coincide = when (estado.tipo) {
+            FiltroTipoAviso.TODOS -> true
+            FiltroTipoAviso.FAVORITOS -> it.favorito
+            else -> it.tipo == estado.tipo
+        }
+        coincide && (consulta.isEmpty() || com.radarchollos.domain.FiltrosUsuario.normalizar(it.texto).contains(consulta))
+    }.sortedWith(orden).map { it.valor }
+}
