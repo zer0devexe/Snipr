@@ -1,3 +1,4 @@
+import { registrarPrecio } from './storage.mjs';
 import { extraerImagenes } from './wallapop.mjs';
 
 const DEFAULT_CFG = { descuentoMinimo: 0.25, descuentoMinimoPct: 25, minMuestras: 10 };
@@ -11,6 +12,16 @@ export function median(a) {
   const s = [...a].sort((x, y) => x - y);
   const m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+function percentil(ordenados, p) {
+  if (!ordenados.length) return null;
+  if (ordenados.length === 1) return ordenados[0];
+  const idx = (ordenados.length - 1) * p;
+  const lo = Math.floor(idx);
+  const hi = Math.ceil(idx);
+  if (lo === hi) return ordenados[lo];
+  return ordenados[lo] + (ordenados[hi] - ordenados[lo]) * (idx - lo);
 }
 
 function resolverDescuentoMinimo(b, cfg) {
@@ -33,18 +44,81 @@ function normalizarListaPalabras(lista) {
     .map(p => normalizar(p.trim()).toLowerCase());
 }
 
-export function referencia(historial, b, cfg = DEFAULT_CFG) {
-  const minPrecio = b.precioMin ?? 1;
-  const topeOutlier = (b.precioMax ?? Infinity) * 3;
-  const brutos = historial.filter(p => Number.isFinite(p) && p >= minPrecio && p <= topeOutlier);
-  // Recorta outliers: fuera de 0.3x–3x la mediana no cuentan.
+function filtrarPreciosValidos(historial, b) {
+  const minPrecio = b?.precioMin ?? 1;
+  const topeOutlier = (b?.precioMax ?? Infinity) * 3;
+  const brutos = (historial ?? []).filter(p => Number.isFinite(p) && p >= minPrecio && p <= topeOutlier);
+  if (!brutos.length) return [];
   const m = median(brutos);
-  const validos = brutos.filter(p => p >= m * 0.3 && p <= m * 3);
+  return brutos.filter(p => p >= m * 0.3 && p <= m * 3);
+}
+
+export function referencia(historial, b, cfg = DEFAULT_CFG) {
+  const validos = filtrarPreciosValidos(historial, b);
   if (validos.length < cfg.minMuestras) return null;
   if (validos.length < 20) return median(validos);
   const ordenados = [...validos].sort((x, y) => x - y);
   const recorte = Math.floor(ordenados.length / 20);
   return median(ordenados.slice(recorte, ordenados.length - recorte));
+}
+
+export function calcularResumenMercado(historial, b, cfg = DEFAULT_CFG) {
+  const validos = filtrarPreciosValidos(historial, b);
+  const descuentoMin = resolverDescuentoMinimo(b, cfg);
+  const descuentoMinimoPct = Math.round(descuentoMin * 100);
+  if (!validos.length) {
+    return {
+      muestras: 0,
+      min: null,
+      max: null,
+      mediana: null,
+      p25: null,
+      p75: null,
+      referencia: null,
+      umbralChollo: null,
+      descuentoMinimoPct,
+    };
+  }
+  const ordenados = [...validos].sort((x, y) => x - y);
+  const ref = referencia(historial, b, cfg);
+  const umbralChollo = ref != null ? Math.round(ref * (1 - descuentoMin) * 100) / 100 : null;
+  return {
+    muestras: ordenados.length,
+    min: ordenados[0],
+    max: ordenados[ordenados.length - 1],
+    mediana: median(ordenados),
+    p25: percentil(ordenados, 0.25),
+    p75: percentil(ordenados, 0.75),
+    referencia: ref,
+    umbralChollo,
+    descuentoMinimoPct,
+  };
+}
+
+export function formatearEvolucionPrecio(historialPrecios) {
+  if (!Array.isArray(historialPrecios) || historialPrecios.length < 2) return '';
+  return historialPrecios
+    .filter(h => Number.isFinite(h?.p))
+    .map(h => `${h.p} €`)
+    .join(' → ');
+}
+
+export function estaEnPausaNocturna(pausaNocturna, hora = new Date().getHours()) {
+  if (!pausaNocturna) return false;
+  let activa = true;
+  let desde;
+  let hasta;
+  if (Array.isArray(pausaNocturna) && pausaNocturna.length === 2) {
+    [desde, hasta] = pausaNocturna;
+  } else if (typeof pausaNocturna === 'object') {
+    activa = Boolean(pausaNocturna.activa);
+    desde = pausaNocturna.desdeHora;
+    hasta = pausaNocturna.hastaHora;
+  } else {
+    return false;
+  }
+  if (!activa || !Number.isInteger(desde) || !Number.isInteger(hasta) || desde === hasta) return false;
+  return desde < hasta ? hora >= desde && hora < hasta : hora >= desde || hora < hasta;
 }
 
 export function evaluar(b, item, historial, cfg = DEFAULT_CFG) {
@@ -106,6 +180,14 @@ export function purgarAntiguos(vistos, ahora = Date.now(), dias = 30) {
   for (const [k, v] of Object.entries(vistos)) if (!(v?.visto >= limite)) delete vistos[k];
 }
 
+function guardarCholloEnEstado(st, aviso, ahora) {
+  if (!Array.isArray(st.chollos)) st.chollos = [];
+  st.chollos = [
+    { ...aviso, t: ahora },
+    ...st.chollos.filter(c => c.url !== aviso.url),
+  ].slice(0, 100);
+}
+
 export function procesarPasada(b, items, st, cfg = DEFAULT_CFG, ahora = Date.now()) {
   st.vistos ??= {};
   const historial = Object.values(st.vistos)
@@ -132,25 +214,36 @@ export function procesarPasada(b, items, st, cfg = DEFAULT_CFG, ahora = Date.now
       const precioAnterior = previo.precio;
       previo.visto = ahora; // sigue publicado: no purgar
       if (imagenUrl) previo.imagenUrl = imagenUrl;
-      if (!esBajadaSignificativa(precioAnterior, precio)) continue;
+      if (!Array.isArray(previo.historialPrecios) && Number.isFinite(precioAnterior)) {
+        registrarPrecio(previo, precioAnterior, previo.visto ?? ahora);
+      }
+      if (!esBajadaSignificativa(precioAnterior, precio)) {
+        if (precio !== precioAnterior) {
+          registrarPrecio(previo, precio, ahora);
+          previo.precio = precio;
+        }
+        continue;
+      }
 
       const ultimoAlertado = previo.alertado ?? Infinity;
       const r = evaluar(b, it, historial, cfg);
       const descartado = r.tipo === 'descartado';
       const debeAvisar = !st.primeraPasada && precio < ultimoAlertado && (r.tipo === 'chollo' || r.tipo === 'bajo-max');
 
+      registrarPrecio(previo, precio, ahora);
       previo.precio = precio;
       previo.descartado = descartado || undefined;
 
       if (debeAvisar) {
         previo.alertado = precio;
         bajadas++;
+        const evolucionPrecio = formatearEvolucionPrecio(previo.historialPrecios);
+        const sufijoEvo = previo.historialPrecios.length >= 3 ? `\n📊 ${evolucionPrecio}` : '';
         const texto =
           r.tipo === 'chollo'
-            ? `📉 Bajada · ${titulo} · ${precio} € (antes ${precioAnterior} €, normal ~${Math.round(r.ref)} €, −${r.ahorro} %)\n${url}`
-            : `📉 Bajada · ${titulo} · ${precio} € (antes ${precioAnterior} €, bajo tu máximo de ${b.precioMax} €)\n${url}`;
-        avisos.push(texto);
-        avisosDetallados.push({
+            ? `📉 Bajada · ${titulo} · ${precio} € (antes ${precioAnterior} €, normal ~${Math.round(r.ref)} €, −${r.ahorro} %)${sufijoEvo}\n${url}`
+            : `📉 Bajada · ${titulo} · ${precio} € (antes ${precioAnterior} €, bajo tu máximo de ${b.precioMax} €)${sufijoEvo}\n${url}`;
+        const detalle = {
           tipo: 'bajada',
           texto,
           titulo,
@@ -158,10 +251,14 @@ export function procesarPasada(b, items, st, cfg = DEFAULT_CFG, ahora = Date.now
           precioAnterior,
           ref: r.ref ?? null,
           ahorro: r.ahorro ?? null,
+          evolucionPrecio,
           url,
           imagenUrl,
           imagenes,
-        });
+        };
+        avisos.push(texto);
+        avisosDetallados.push(detalle);
+        guardarCholloEnEstado(st, detalle, ahora);
       }
       continue;
     }
@@ -177,39 +274,46 @@ export function procesarPasada(b, items, st, cfg = DEFAULT_CFG, ahora = Date.now
       ...(imagenUrl ? { imagenUrl } : {}),
       descartado: descartado || undefined,
     };
+    registrarPrecio(entrada, precio, ahora);
     if (!descartado) historial.push(precio);
 
     if (!st.primeraPasada) {
       if (r.tipo === 'chollo') {
         entrada.alertado = precio;
         const texto = `🔥 ${titulo} · ${precio} € (normalmente ~${Math.round(r.ref)} €, −${r.ahorro} %)\n${url}`;
-        avisos.push(texto);
-        avisosDetallados.push({
+        const detalle = {
           tipo: 'chollo',
           texto,
           titulo,
           precio,
           ref: r.ref,
           ahorro: r.ahorro,
+          evolucionPrecio: '',
           url,
           imagenUrl,
           imagenes,
-        });
+        };
+        avisos.push(texto);
+        avisosDetallados.push(detalle);
+        guardarCholloEnEstado(st, detalle, ahora);
       } else if (r.tipo === 'bajo-max') {
         entrada.alertado = precio;
         const texto = `👀 ${titulo} · ${precio} € (por debajo de tu máximo de ${b.precioMax} €; aún sin precio de referencia)\n${url}`;
-        avisos.push(texto);
-        avisosDetallados.push({
+        const detalle = {
           tipo: 'bajo-max',
           texto,
           titulo,
           precio,
           ref: null,
           ahorro: null,
+          evolucionPrecio: '',
           url,
           imagenUrl,
           imagenes,
-        });
+        };
+        avisos.push(texto);
+        avisosDetallados.push(detalle);
+        guardarCholloEnEstado(st, detalle, ahora);
       }
     }
     st.vistos[it.id] = entrada;

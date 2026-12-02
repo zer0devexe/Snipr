@@ -7,14 +7,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { procesarPasada } from './src/engine.mjs';
+import {
+  calcularResumenMercado,
+  estaEnPausaNocturna,
+  procesarPasada,
+} from './src/engine.mjs';
 import { avisar } from './src/notifier.mjs';
-import { loadDb, saveDb } from './src/storage.mjs';
+import { exportarChollos, loadDb, saveDb } from './src/storage.mjs';
 import { fetchItems } from './src/wallapop.mjs';
 
 export {
+  calcularResumenMercado,
   esBajadaSignificativa,
+  estaEnPausaNocturna,
   evaluar,
+  formatearEvolucionPrecio,
   median,
   normalizar,
   podarVistos,
@@ -22,6 +29,7 @@ export {
   purgarAntiguos,
   referencia,
 } from './src/engine.mjs';
+export { exportarChollos, registrarPrecio } from './src/storage.mjs';
 export { extraerImagenes, extraerItems } from './src/wallapop.mjs';
 
 // Devuelve la lista de errores de config (vacía si es válida).
@@ -37,8 +45,21 @@ export function validarConfig(c) {
   }
   if (!(Number.isInteger(c.minMuestras) && c.minMuestras > 0)) e.push('minMuestras debe ser un entero > 0');
   const pn = c.pausaNocturna;
-  if (!(Array.isArray(pn) && pn.length === 2 && pn.every(h => Number.isInteger(h) && h >= 0 && h <= 24)))
-    e.push('pausaNocturna debe ser [horaInicio, horaFin] entre 0 y 24');
+  const pnArrayOk = Array.isArray(pn) && pn.length === 2 && pn.every(h => Number.isInteger(h) && h >= 0 && h <= 24);
+  const pnObjOk =
+    pn &&
+    typeof pn === 'object' &&
+    !Array.isArray(pn) &&
+    typeof pn.activa === 'boolean' &&
+    Number.isInteger(pn.desdeHora) &&
+    pn.desdeHora >= 0 &&
+    pn.desdeHora <= 24 &&
+    Number.isInteger(pn.hastaHora) &&
+    pn.hastaHora >= 0 &&
+    pn.hastaHora <= 24;
+  if (!pnArrayOk && !pnObjOk) {
+    e.push('pausaNocturna debe ser [horaInicio, horaFin] o { activa, desdeHora, hastaHora } entre 0 y 24');
+  }
   if (!Array.isArray(c.busquedas) || !c.busquedas.length) e.push('busquedas debe ser una lista no vacía');
   else
     c.busquedas.forEach((b, i) => {
@@ -108,10 +129,44 @@ const isMain = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fil
 if (isMain) {
   const args = process.argv.slice(2);
   const ONCE = args.includes('--once');
+  const STATS = args.includes('--stats');
+  const EXPORT = leerArgValor(args, '--export');
   const FIXTURE = leerArgValor(args, '--fixture');
   const DB_ARG = leerArgValor(args, '--db');
   const CONFIG = cargarConfig();
   const DB_FILE = DB_ARG ? path.resolve(DB_ARG) : fileURLToPath(new URL('./datos.json', import.meta.url));
+
+  if (STATS) {
+    const db = loadDb(DB_FILE);
+    for (const b of CONFIG.busquedas) {
+      const st = db[b.nombre];
+      const precios = Object.values(st?.vistos ?? {})
+        .filter(v => !v?.descartado && Number.isFinite(v?.precio))
+        .map(v => v.precio);
+      const r = calcularResumenMercado(precios, b, CONFIG);
+      if (!r.muestras) {
+        console.log(`${b.nombre}: sin muestras todavía`);
+      } else {
+        const umbral = r.umbralChollo != null ? `${r.umbralChollo} € (−${r.descuentoMinimoPct} %)` : 'aprendiendo';
+        console.log(
+          `${b.nombre}: ${r.muestras} muestras · min ${r.min} € · P25 ${r.p25} € · mediana ${r.mediana} € · P75 ${r.p75} € · max ${r.max} € · umbral chollo ${umbral}`,
+        );
+      }
+    }
+    process.exit(0);
+  }
+
+  if (EXPORT) {
+    const db = loadDb(DB_FILE);
+    try {
+      const res = exportarChollos(db, EXPORT);
+      console.log(`Exportados ${res.total} chollos (${res.formato.toUpperCase()}) en ${res.ruta}`);
+      process.exit(0);
+    } catch (e) {
+      console.error(e.message);
+      process.exit(1);
+    }
+  }
 
   if (FIXTURE && !fs.existsSync(FIXTURE)) {
     console.error(`No se encontró el archivo fixture: ${FIXTURE}`);
@@ -148,7 +203,7 @@ if (isMain) {
   let espera = 0;
   do {
     const h = new Date().getHours();
-    if (!FIXTURE && h >= CONFIG.pausaNocturna[0] && h < CONFIG.pausaNocturna[1]) {
+    if (!FIXTURE && estaEnPausaNocturna(CONFIG.pausaNocturna, h)) {
       await sleep(10 * 60_000, shutdownController.signal);
       continue;
     }

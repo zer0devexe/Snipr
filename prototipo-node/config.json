@@ -2,7 +2,11 @@
   "descuentoMinimo": 0.25,
   "descuentoMinimoPct": 25,
   "minMuestras": 10,
-  "pausaNocturna": [2, 7],
+  "pausaNocturna": {
+    "activa": true,
+    "desdeHora": 2,
+    "hastaHora": 7
+  },
   "busquedas": [
     {
       "nombre": "PS5 Madrid",

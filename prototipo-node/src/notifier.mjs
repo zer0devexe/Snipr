@@ -23,12 +23,16 @@ export function formatearCaptionHtml(aviso) {
   if (aviso.precioAnterior != null) detalles.push(`antes ${aviso.precioAnterior} €`);
   if (aviso.ref != null) detalles.push(`normal ~${Math.round(aviso.ref)} €`);
   if (aviso.ahorro != null) detalles.push(`−${aviso.ahorro} %`);
-  return detalles.length ? `${linea1}\n${detalles.join(' · ')}` : linea1;
+  const base = detalles.length ? `${linea1}\n${detalles.join(' · ')}` : linea1;
+  return aviso.evolucionPrecio ? `${base}\n📊 ${escaparHtml(aviso.evolucionPrecio)}` : base;
 }
 
 export async function avisar(aviso, env = process.env, fetchImpl = fetch) {
   const esObjeto = aviso && typeof aviso === 'object';
-  const texto = esObjeto ? aviso.texto ?? '' : String(aviso ?? '');
+  let texto = esObjeto ? aviso.texto ?? '' : String(aviso ?? '');
+  if (esObjeto && aviso.evolucionPrecio && !texto.includes(aviso.evolucionPrecio)) {
+    texto = `${texto}\n📊 ${aviso.evolucionPrecio}`;
+  }
   const url = esObjeto && ES_HTTP(aviso.url) ? aviso.url.trim() : '';
   const imagenUrl = esObjeto && ES_HTTP(aviso.imagenUrl) ? aviso.imagenUrl.trim() : '';
 
