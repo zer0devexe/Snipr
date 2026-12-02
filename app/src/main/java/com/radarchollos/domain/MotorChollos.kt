@@ -28,9 +28,30 @@ object MotorChollos {
     }
 
     /** Calcula el precio de referencia filtrando precios inválidos y outliers extremos. */
-    fun referencia(historial: List<Double>, b: Busqueda): Double? {
+    /** Precios del historial utilizables: finitos, ≥ mínimo y ≤ 3× máximo. */
+    fun preciosValidos(historial: List<Double>, b: Busqueda): List<Double> {
         val topeOutlier = b.precioMax * 3.0
-        val validos = historial.filter { it.isFinite() && it >= b.precioMin && it <= topeOutlier }
+        return historial.filter { it.isFinite() && it >= b.precioMin && it <= topeOutlier }
+    }
+
+    /** Recorta un 5 % por cada extremo cuando hay 20 o más muestras. */
+    private fun recortar(validos: List<Double>): List<Double> {
+        if (validos.size < 20) return validos
+        val ordenados = validos.sorted()
+        val recorte = ordenados.size / 20
+        return ordenados.subList(recorte, ordenados.size - recorte)
+    }
+
+    /** Estadísticas del mercado con el mismo filtrado que [referencia]. */
+    fun resumenMercado(historial: List<Double>, b: Busqueda, filtros: ConfigFiltros = ConfigFiltros()): ResumenMercado =
+        EstadisticasMercado.calcularResumenMercado(
+            recortar(preciosValidos(historial, b)),
+            FiltrosUsuario.normalizarDescuentoPct(filtros.descuentoMinimoPct),
+            MIN_MUESTRAS,
+        )
+
+    fun referencia(historial: List<Double>, b: Busqueda): Double? {
+        val validos = preciosValidos(historial, b)
         if (validos.size < MIN_MUESTRAS) return null
         if (validos.size < 20) return mediana(validos)
         val ordenados = validos.sorted()
@@ -38,15 +59,16 @@ object MotorChollos {
         return mediana(ordenados.subList(recorte, ordenados.size - recorte))
     }
 
-    fun evaluar(b: Busqueda, a: Anuncio, historial: List<Double>): Veredicto {
+    fun evaluar(b: Busqueda, a: Anuncio, historial: List<Double>, filtros: ConfigFiltros = ConfigFiltros()): Veredicto {
         if (!a.precio.isFinite() || a.precio < b.precioMin) return Veredicto.Descartado("precio absurdo")
         if (a.vendido) return Veredicto.Descartado("vendido")
         if (a.reservado) return Veredicto.Descartado("reservado")
         val texto = normalizar("${a.titulo} ${a.descripcion}")
         if (TRAMPAS.containsMatchIn(texto)) return Veredicto.Descartado("anuncio trampa")
+        FiltrosUsuario.cumpleFiltrosTexto(a.titulo, a.descripcion, filtros)?.let { return Veredicto.Descartado(it) }
         val ref = referencia(historial, b)
         if (a.precio > b.precioMax) return Veredicto.Normal
-        if (ref != null && ref > 0.0 && a.precio <= ref * (1.0 - DESCUENTO_MINIMO)) {
+        if (ref != null && ref > 0.0 && a.precio <= ref * FiltrosUsuario.factorUmbralChollo(filtros)) {
             val ahorro = Math.round((1.0 - a.precio / ref) * 100.0).toInt().coerceIn(1, 99)
             return Veredicto.Chollo(ref, ahorro)
         }

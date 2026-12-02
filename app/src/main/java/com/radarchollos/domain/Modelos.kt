@@ -32,6 +32,7 @@ data class Anuncio(
     val reservado: Boolean,
     val vendido: Boolean = false,
     val imagenUrl: String = "",
+    val imagenes: List<String> = emptyList(),
 )
 
 sealed class Veredicto {

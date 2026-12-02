@@ -177,4 +177,82 @@ class MotorChollosTest {
         assertFalse(MotorChollos.esBajadaSignificativa(Double.NaN, 100.0))
         assertFalse(MotorChollos.esBajadaSignificativa(100.0, Double.NaN))
     }
+
+    // --- Filtros de usuario en evaluar ---
+
+    private val historial200 = List(10) { 200.0 }
+
+    @Test
+    fun evaluarConTresArgumentosSigueIgual() {
+        assertEquals(
+            MotorChollos.evaluar(busqueda, anuncio(precio = 140.0), historial200),
+            MotorChollos.evaluar(busqueda, anuncio(precio = 140.0), historial200, ConfigFiltros()),
+        )
+    }
+
+    @Test
+    fun evaluarDescartaPorPalabraExcluida() {
+        val f = ConfigFiltros(palabrasExcluidas = listOf("slim"))
+        val v = MotorChollos.evaluar(busqueda, anuncio(precio = 140.0), historial200, f)
+        assertTrue(v is Veredicto.Descartado)
+        assertTrue((v as Veredicto.Descartado).motivo.contains("slim"))
+    }
+
+    @Test
+    fun evaluarDescartaSiFaltaPalabraRequerida() {
+        val f = ConfigFiltros(palabrasRequeridas = listOf("pro"))
+        assertTrue(MotorChollos.evaluar(busqueda, anuncio(precio = 140.0), historial200, f) is Veredicto.Descartado)
+    }
+
+    @Test
+    fun trampaTienePrioridadSobreFiltrosUsuario() {
+        val f = ConfigFiltros(palabrasExcluidas = listOf("mando"))
+        val v = MotorChollos.evaluar(busqueda, anuncio(precio = 140.0, titulo = "PS5 rota con mando"), historial200, f)
+        assertEquals(Veredicto.Descartado("anuncio trampa"), v)
+    }
+
+    @Test
+    fun descuentoPersonalizadoCambiaElUmbral() {
+        // referencia 200: con 25 % el umbral es 150; con 40 %, 120
+        val a = anuncio(precio = 140.0)
+        assertTrue(MotorChollos.evaluar(busqueda, a, historial200) is Veredicto.Chollo)
+        assertEquals(Veredicto.Normal, MotorChollos.evaluar(busqueda, a, historial200, ConfigFiltros(descuentoMinimoPct = 40)))
+        assertTrue(MotorChollos.evaluar(busqueda, anuncio(precio = 170.0), historial200, ConfigFiltros(descuentoMinimoPct = 10)) is Veredicto.Chollo)
+    }
+
+    // --- resumenMercado ---
+
+    @Test
+    fun resumenMercadoFiltraComoReferencia() {
+        // fuera: NaN, < precioMin (100) y > 3×precioMax (1050)
+        val h = List(10) { 200.0 } + listOf(Double.NaN, 50.0, 2000.0)
+        val r = MotorChollos.resumenMercado(h, busqueda)
+        assertEquals(10, r.muestras)
+        assertTrue(r.calibrado)
+        assertEquals(200.0, r.mediana!!, 0.0001)
+        assertEquals(MotorChollos.referencia(h, busqueda)!!, r.mediana!!, 0.0001)
+        assertEquals(150.0, r.umbralChollo!!, 0.0001)
+    }
+
+    @Test
+    fun resumenMercadoRecortaExtremosCon20Muestras() {
+        val h = (1..20).map { 100.0 + it * 10 } // 110..300
+        val r = MotorChollos.resumenMercado(h, busqueda, ConfigFiltros(descuentoMinimoPct = 40))
+        assertEquals(18, r.muestras)
+        assertEquals(MotorChollos.referencia(h, busqueda)!!, r.mediana!!, 0.0001)
+        assertEquals(r.mediana!! * 0.6, r.umbralChollo!!, 0.0001)
+    }
+
+    @Test
+    fun resumenMercadoSinCalibrar() {
+        val r = MotorChollos.resumenMercado(listOf(200.0, 220.0), busqueda)
+        assertEquals(2, r.muestras)
+        assertEquals(20, r.progresoCalibracionPct)
+        assertEquals(null, r.umbralChollo)
+    }
+
+    @Test
+    fun anuncioTieneImagenesVaciasPorDefecto() {
+        assertTrue(anuncio().imagenes.isEmpty())
+    }
 }

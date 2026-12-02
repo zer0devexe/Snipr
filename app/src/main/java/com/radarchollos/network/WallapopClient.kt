@@ -73,6 +73,7 @@ object WallapopClient {
                     (flags?.optBoolean("reserved", false) == true)
                 val vendido = flags?.optBoolean("sold", false) == true
                 val slug = it.optString("web_slug").ifBlank { id }
+                val imagenes = extraerImagenes(it)
                 resultado.add(
                     Anuncio(
                         id = id,
@@ -82,7 +83,8 @@ object WallapopClient {
                         url = "https://es.wallapop.com/item/$slug",
                         reservado = reservado,
                         vendido = vendido,
-                        imagenUrl = extraerImagenUrl(it),
+                        imagenUrl = imagenes.firstOrNull().orEmpty(),
+                        imagenes = imagenes,
                     ),
                 )
             }
@@ -92,22 +94,36 @@ object WallapopClient {
         }
     }
 
-    internal fun extraerImagenUrl(item: JSONObject): String {
-        val primera = item.optJSONArray("images")?.optJSONObject(0)
-        if (primera != null) {
-            val urls = primera.optJSONObject("urls")
-            if (urls != null) {
-                for (clave in listOf("medium", "big", "small", "original", "xlarge")) {
-                    val candidato = urlValida(urls.optString(clave))
-                    if (candidato.isNotEmpty()) return candidato
-                }
+    /** Todas las fotos válidas del anuncio (máx. 10, sin duplicados, en orden). */
+    internal fun extraerImagenes(item: JSONObject): List<String> {
+        val res = LinkedHashSet<String>()
+        val imgs = item.optJSONArray("images")
+        if (imgs != null) {
+            for (i in 0 until imgs.length()) {
+                if (res.size >= 10) break
+                val img = imgs.optJSONObject(i)
+                val url = if (img != null) urlDeImagen(img) else urlValida(imgs.optString(i))
+                if (url.isNotEmpty()) res.add(url)
             }
-            for (clave in listOf("medium", "big", "small", "original")) {
-                val candidato = urlValida(primera.optString(clave))
+        }
+        if (res.isEmpty()) urlValida(item.optString("image")).takeIf { it.isNotEmpty() }?.let(res::add)
+        return res.toList()
+    }
+
+    internal fun extraerImagenUrl(item: JSONObject): String = extraerImagenes(item).firstOrNull().orEmpty()
+
+    private fun urlDeImagen(img: JSONObject): String {
+        img.optJSONObject("urls")?.let { urls ->
+            for (clave in listOf("medium", "big", "small", "original", "xlarge")) {
+                val candidato = urlValida(urls.optString(clave))
                 if (candidato.isNotEmpty()) return candidato
             }
         }
-        return urlValida(item.optString("image"))
+        for (clave in listOf("medium", "big", "small", "original")) {
+            val candidato = urlValida(img.optString(clave))
+            if (candidato.isNotEmpty()) return candidato
+        }
+        return ""
     }
 
     private fun urlValida(raw: String?): String {
