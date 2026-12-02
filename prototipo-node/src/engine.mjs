@@ -196,6 +196,8 @@ export function procesarPasada(b, items, st, cfg = DEFAULT_CFG, ahora = Date.now
 
   let nuevos = 0;
   let bajadas = 0;
+  let descartadosTotal = 0;
+  const descartadosPorMotivo = {};
   const avisos = [];
   const avisosDetallados = [];
 
@@ -266,6 +268,11 @@ export function procesarPasada(b, items, st, cfg = DEFAULT_CFG, ahora = Date.now
     nuevos++;
     const r = evaluar(b, it, historial, cfg);
     const descartado = r.tipo === 'descartado';
+    if (descartado) {
+      descartadosTotal++;
+      const motivo = r.motivo ?? 'descartado';
+      descartadosPorMotivo[motivo] = (descartadosPorMotivo[motivo] ?? 0) + 1;
+    }
     const entrada = {
       titulo: it.title ?? '',
       precio,
@@ -323,5 +330,5 @@ export function procesarPasada(b, items, st, cfg = DEFAULT_CFG, ahora = Date.now
   purgarAntiguos(st.vistos, ahora);
   podarVistos(st.vistos);
   const ref = referencia(historial, b, cfg);
-  return { nuevos, bajadas, avisos, avisosDetallados, ref, totalMuestras: historial.length };
+  return { nuevos, bajadas, descartadosTotal, descartadosPorMotivo, avisos, avisosDetallados, ref, totalMuestras: historial.length };
 }

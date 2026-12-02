@@ -27,7 +27,67 @@ export function formatearCaptionHtml(aviso) {
   return aviso.evolucionPrecio ? `${base}\n📊 ${escaparHtml(aviso.evolucionPrecio)}` : base;
 }
 
-export async function avisar(aviso, env = process.env, fetchImpl = fetch) {
+export async function enviarDiscord(aviso, webhookUrl, fetchImpl = fetch) {
+  if (!ES_HTTP(webhookUrl)) return false;
+  const esObjeto = aviso && typeof aviso === 'object';
+  const titulo = esObjeto ? aviso.titulo || 'Oferta detectada' : String(aviso ?? 'Aviso Snipr');
+  const fields = [];
+  if (esObjeto && aviso.precio != null) fields.push({ name: 'Precio', value: `${aviso.precio} €`, inline: true });
+  if (esObjeto && aviso.ref != null) fields.push({ name: 'Referencia', value: `~${Math.round(aviso.ref)} €`, inline: true });
+  if (esObjeto && aviso.ahorro != null) fields.push({ name: 'Ahorro', value: `−${aviso.ahorro} %`, inline: true });
+  if (esObjeto && aviso.evolucionPrecio) fields.push({ name: 'Evolución', value: aviso.evolucionPrecio, inline: false });
+
+  const embed = {
+    title: titulo.slice(0, 256),
+    color: 0xc6ff3d,
+    ...(esObjeto && ES_HTTP(aviso.url) ? { url: aviso.url.trim() } : {}),
+    ...(fields.length ? { fields } : { description: (esObjeto ? aviso.texto : String(aviso ?? '')).slice(0, 2000) }),
+    ...(esObjeto && ES_HTTP(aviso.imagenUrl) ? { thumbnail: { url: aviso.imagenUrl.trim() } } : {}),
+  };
+
+  try {
+    const res = await fetchImpl(webhookUrl.trim(), {
+      method: 'POST',
+      signal: AbortSignal.timeout(15_000),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ embeds: [embed] }),
+    });
+    return Boolean(res?.ok);
+  } catch (e) {
+    console.error('Discord:', e.message);
+    return false;
+  }
+}
+
+export async function enviarNtfy(aviso, { ntfyUrl = 'https://ntfy.sh', ntfyTopic = '' } = {}, fetchImpl = fetch) {
+  const topic = String(ntfyTopic ?? '').trim().replace(/^\/+/, '');
+  if (!topic || !ES_HTTP(ntfyUrl)) return false;
+  const endpoint = `${ntfyUrl.trim().replace(/\/+$/, '')}/${encodeURIComponent(topic)}`;
+  const esObjeto = aviso && typeof aviso === 'object';
+  const titulo = esObjeto ? `${aviso.titulo || 'Snipr'}${aviso.precio != null ? ` · ${aviso.precio} €` : ''}` : 'Snipr';
+  const cuerpo = esObjeto ? aviso.texto ?? titulo : String(aviso ?? '');
+  const headers = {
+    Title: titulo.replace(/[\r\n]+/g, ' ').slice(0, 120),
+    Tags: esObjeto && aviso.tipo === 'bajada' ? 'chart_with_downwards_trend' : 'fire',
+  };
+  if (esObjeto && ES_HTTP(aviso.url)) headers.Click = aviso.url.trim();
+  if (esObjeto && ES_HTTP(aviso.imagenUrl)) headers.Attach = aviso.imagenUrl.trim();
+
+  try {
+    const res = await fetchImpl(endpoint, {
+      method: 'POST',
+      signal: AbortSignal.timeout(15_000),
+      headers,
+      body: cuerpo,
+    });
+    return Boolean(res?.ok);
+  } catch (e) {
+    console.error('ntfy:', e.message);
+    return false;
+  }
+}
+
+export async function avisar(aviso, env = process.env, fetchImpl = fetch, cfg = {}) {
   const esObjeto = aviso && typeof aviso === 'object';
   let texto = esObjeto ? aviso.texto ?? '' : String(aviso ?? '');
   if (esObjeto && aviso.evolucionPrecio && !texto.includes(aviso.evolucionPrecio)) {
@@ -37,6 +97,14 @@ export async function avisar(aviso, env = process.env, fetchImpl = fetch) {
   const imagenUrl = esObjeto && ES_HTTP(aviso.imagenUrl) ? aviso.imagenUrl.trim() : '';
 
   console.log('\n' + texto);
+
+  const notifCfg = cfg?.notificaciones ?? cfg ?? {};
+  const discordUrl = notifCfg.discordWebhookUrl || env?.DISCORD_WEBHOOK_URL || '';
+  const ntfyTopic = notifCfg.ntfyTopic || env?.NTFY_TOPIC || '';
+  const ntfyUrl = notifCfg.ntfyUrl || env?.NTFY_URL || 'https://ntfy.sh';
+
+  if (discordUrl) await enviarDiscord(aviso, discordUrl, fetchImpl);
+  if (ntfyTopic) await enviarNtfy(aviso, { ntfyUrl, ntfyTopic }, fetchImpl);
 
   const { TELEGRAM_TOKEN: t, TELEGRAM_CHAT_ID: chat } = env ?? {};
   if (!t || !chat) return { enviado: false, metodo: 'consola' };

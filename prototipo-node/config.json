@@ -7,6 +7,11 @@
     "desdeHora": 2,
     "hastaHora": 7
   },
+  "notificaciones": {
+    "discordWebhookUrl": "",
+    "ntfyUrl": "https://ntfy.sh",
+    "ntfyTopic": ""
+  },
   "busquedas": [
     {
       "nombre": "PS5 Madrid",
