@@ -272,7 +272,7 @@ export function crearDashboardServer({ dbFile, config, loadDbFn = loadDb }) {
       const digest = createHash('sha256').update(script).digest('base64');
       res.setHeader('Content-Security-Policy', [
         "default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
-        "form-action 'none'", "style-src 'unsafe-inline'", "img-src https: http:",
+        "form-action 'none'", "style-src 'unsafe-inline'", "img-src https:",
         "script-src 'sha256-" + digest + "'",
       ].join('; '));
       res.writeHead(200, {
