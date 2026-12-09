@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import { calcularAnalitica } from './analytics.mjs';
 import { calcularResumenMercado } from './engine.mjs';
 import { escaparCsv, loadDb, recopilarChollos } from './storage.mjs';
@@ -233,8 +234,27 @@ function renderHtml(stats, chollos, health, analytics) {
 export function crearDashboardServer({ dbFile, config, loadDbFn = loadDb }) {
   const startedAt = Date.now();
   return http.createServer((req, res) => {
-    const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'no-store');
+    const badRequest = () => {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'Bad Request' }));
+    };
+    // This unauthenticated service is local-only, including at the HTTP layer.
+    if (!/^(?:127[.]0[.]0[.]1|localhost)(?::[0-9]{1,5})?$/i.test(req.headers.host ?? '')) {
+      badRequest();
+      return;
+    }
+    const target = req.url ?? '';
+    if (!target.startsWith('/') || target.startsWith('//') || target.includes(String.fromCharCode(92))) {
+      badRequest();
+      return;
+    }
+    const pathname = new URL(target, 'http://127.0.0.1').pathname;
     if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
       res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Method Not Allowed' }));
       return;
@@ -247,11 +267,19 @@ export function crearDashboardServer({ dbFile, config, loadDbFn = loadDb }) {
       const chollos = recopilarChollos(db);
       const health = construirHealth(db, config, startedAt);
       const analytics = calcularAnalitica(db);
+      const html = renderHtml(stats, chollos, health, analytics);
+      const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? '';
+      const digest = createHash('sha256').update(script).digest('base64');
+      res.setHeader('Content-Security-Policy', [
+        "default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
+        "form-action 'none'", "style-src 'unsafe-inline'", "img-src https:",
+        "script-src 'sha256-" + digest + "'",
+      ].join('; '));
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
         'X-Content-Type-Options': 'nosniff',
       });
-      res.end(renderHtml(stats, chollos, health, analytics));
+      res.end(html);
       return;
     }
 

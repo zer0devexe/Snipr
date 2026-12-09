@@ -95,3 +95,35 @@ test('dashboard sirve /, /api/stats, /api/chollos, /api/export.csv, escapa XSS y
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('dashboard restringe el Host y añade cabeceras a HTML y API', async () => {
+  const { server, host, port } = await iniciarDashboard({
+    port: 0, config: CONFIG, loadDbFn: () => ({}),
+  });
+  const base = `http://${host}:${port}`;
+  try {
+    const home = await fetch(base);
+    assert.equal(home.status, 200);
+    assert.match(home.headers.get('content-security-policy'), /script-src 'sha256-/);
+    assert.equal(home.headers.get('x-frame-options'), 'DENY');
+    await home.text();
+    const api = await fetch(`${base}/api/health`);
+    assert.equal(api.headers.get('cache-control'), 'no-store');
+    assert.equal(api.headers.get('x-content-type-options'), 'nosniff');
+    await api.text();
+    const { request } = await import('node:http');
+    const requestStatus = (path, headers) => new Promise((resolve, reject) => {
+      const req = request({ host, port, path, headers }, res => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(await requestStatus('/api/health', { Host: 'example.invalid' }), 400);
+    assert.equal(await requestStatus('//', { Host: `localhost:${port}` }), 400);
+    assert.equal(await requestStatus('/api/health', { Host: `localhost:${port}` }), 200);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
